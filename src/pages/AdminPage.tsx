@@ -1,12 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudUpload, Download, Plus, ShieldAlert, Trash2 } from 'lucide-react';
+import { CloudUpload, Download, Lock, LogOut, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { DEFAULT_PHRASES, numericTierToPhraseTier } from '../data/defaultPhrases';
 import {
+  adminLogin,
+  adminLogout,
+  ApiError,
   clearLeaderboard,
   createPhrase,
   deleteLeaderboardEntry,
   deletePhrase,
+  fetchAdminSession,
   fetchLeaderboard,
   fetchPhrases,
   submitScore,
@@ -77,6 +81,8 @@ const BUILTIN_EN_COUNT =
 
 export function AdminPage() {
   const queryClient = useQueryClient();
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [phraseFilter, setPhraseFilter] = useState<LeaderboardLangFilter>('all');
   const [lang, setLang] = useState<Lang>('th');
   const [tier, setTier] = useState<number>(1);
@@ -85,14 +91,49 @@ export function AdminPage() {
   const [offlineCount, setOfflineCount] = useState(() => getOfflineScores().length);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
+  const sessionQuery = useQuery({
+    queryKey: ['admin', 'me'],
+    queryFn: fetchAdminSession,
+    retry: false,
+  });
+
+  const isAuthenticated = sessionQuery.data?.authenticated === true;
+
+  const loginMutation = useMutation({
+    mutationFn: adminLogin,
+    onSuccess: () => {
+      setPassword('');
+      setLoginError(null);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'me'] });
+    },
+    onError: (err: Error) => {
+      setLoginError(err.message);
+    },
+  });
+
+  const logoutMutation = useMutation({
+    mutationFn: adminLogout,
+    onSuccess: () => {
+      queryClient.setQueryData(['admin', 'me'], { authenticated: false, configured: true });
+    },
+  });
+
+  const handleAuthError = (err: Error) => {
+    if (err instanceof ApiError && err.status === 401) {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'me'] });
+    }
+  };
+
   const phrasesQuery = useQuery({
     queryKey: ['phrases', phraseFilter],
     queryFn: () => fetchPhrases(phraseFilter === 'all' ? undefined : { lang: phraseFilter }),
+    enabled: isAuthenticated,
   });
 
   const leaderboardQuery = useQuery({
     queryKey: ['leaderboard', 'all'],
     queryFn: () => fetchLeaderboard('all'),
+    enabled: isAuthenticated,
   });
 
   const addPhraseMutation = useMutation({
@@ -103,6 +144,7 @@ export function AdminPage() {
       queryClient.invalidateQueries({ queryKey: ['phrases'] });
     },
     onError: (err: Error) => {
+      handleAuthError(err);
       setFormError(err.message);
     },
   });
@@ -112,6 +154,7 @@ export function AdminPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['phrases'] });
     },
+    onError: handleAuthError,
   });
 
   const removeEntryMutation = useMutation({
@@ -119,6 +162,7 @@ export function AdminPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
     },
+    onError: handleAuthError,
   });
 
   const clearLeaderboardMutation = useMutation({
@@ -126,6 +170,7 @@ export function AdminPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
     },
+    onError: handleAuthError,
   });
 
   const syncOfflineMutation = useMutation({
@@ -164,6 +209,16 @@ export function AdminPage() {
     },
   });
 
+  function handleAdminLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!password.trim()) {
+      setLoginError('Please enter the admin password');
+      return;
+    }
+    setLoginError(null);
+    loginMutation.mutate(password);
+  }
+
   function handleAddPhrase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const parsed = createPhraseSchema.safeParse({ lang, tier, text });
@@ -183,6 +238,76 @@ export function AdminPage() {
   const entries = leaderboardQuery.data?.entries ?? [];
   const phrases = phrasesQuery.data?.phrases ?? [];
 
+  if (sessionQuery.isLoading) {
+    return (
+      <div className="mx-auto flex min-h-[60vh] max-w-md items-center justify-center">
+        <p className="font-mono text-sm text-zinc-500">Checking staff session...</p>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    const isConfigured = sessionQuery.data?.configured !== false;
+    return (
+      <div className="mx-auto flex min-h-[65vh] max-w-md items-center justify-center">
+        <section className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/80 p-6 sm:p-8 shadow-2xl space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="flex size-11 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+              <Lock className="size-5" />
+            </div>
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-widest text-red-400">
+                Staff Access Only
+              </p>
+              <h1 className="text-xl font-bold tracking-tight text-zinc-50">Admin Login</h1>
+            </div>
+          </div>
+
+          {!isConfigured && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200 space-y-1">
+              <p className="font-semibold">Admin password not configured yet.</p>
+              <p className="font-mono text-[11px] text-amber-300/90">
+                Set ADMIN_PASSWORD in .dev.vars (local) or run wrangler secret put ADMIN_PASSWORD.
+              </p>
+            </div>
+          )}
+
+          <form onSubmit={handleAdminLogin} className="space-y-4">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                Admin Password
+              </span>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter staff password"
+                autoFocus
+                autoComplete="current-password"
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            {loginError && (
+              <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-sm text-red-300">
+                {loginError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loginMutation.isPending || !isConfigured}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50"
+            >
+              <Lock className="size-4" />
+              {loginMutation.isPending ? 'Verifying...' : 'Unlock Admin Panel'}
+            </button>
+          </form>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -194,8 +319,19 @@ export function AdminPage() {
           </h1>
         </div>
 
-        <div className="font-mono text-xs text-zinc-500">
-          Built-in fallback bank: {BUILTIN_TH_COUNT} TH · {BUILTIN_EN_COUNT} EN
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono text-xs text-zinc-500">
+            Built-in bank: {BUILTIN_TH_COUNT} TH · {BUILTIN_EN_COUNT} EN
+          </span>
+          <button
+            type="button"
+            onClick={() => logoutMutation.mutate()}
+            disabled={logoutMutation.isPending}
+            className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300"
+          >
+            <LogOut className="size-3.5" />
+            Lock / Logout
+          </button>
         </div>
       </div>
 

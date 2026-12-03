@@ -60,7 +60,9 @@ A fast-paced Thai & English office typing and bomb-defusal game built for **ttb 
 │   ├── main.tsx                    # React + Query + Router bootstrap
 │   └── router.tsx                  # TanStack Router route definitions
 ├── worker/
+│   ├── auth.ts                     # HMAC-SHA256 admin session & password verification
 │   └── index.ts                    # Hono API Worker entrypoint
+├── .dev.vars.example               # Local admin password / session secret template
 ├── .prettierrc
 ├── .prettierignore
 ├── index.html
@@ -83,13 +85,21 @@ A fast-paced Thai & English office typing and bomb-defusal game built for **ttb 
    npm install
    ```
 
-2. **Apply D1 migrations locally**
+2. **Configure local Admin password**
+
+   ```bash
+   cp .dev.vars.example .dev.vars
+   ```
+
+   Edit `.dev.vars` to set `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` (ignored by git).
+
+3. **Apply D1 migrations locally**
 
    ```bash
    npm run db:migrate:local
    ```
 
-3. **Start the local development server**
+4. **Start the local development server**
 
    ```bash
    npm run dev
@@ -122,13 +132,16 @@ All API routes are served by the Hono Worker under `/api/*` (`run_worker_first: 
 | Method   | Endpoint                            | Description                                                                     |
 | -------- | ----------------------------------- | ------------------------------------------------------------------------------- |
 | `GET`    | `/api/health`                       | Health check                                                                    |
+| `GET`    | `/api/admin/me`                     | Check current admin session status                                              |
+| `POST`   | `/api/admin/login`                  | Authenticate staff password and set signed `HttpOnly` cookie                    |
+| `POST`   | `/api/admin/logout`                 | Clear admin session cookie                                                      |
 | `GET`    | `/api/leaderboard?lang=all\|th\|en` | Top 20 entries (`bombs_defused DESC, wpm DESC`) + aggregated `top_squads` stats |
-| `POST`   | `/api/leaderboard`                  | Submit a score (`name`, `squad`, `lang`, `bombs_defused`, `wpm`, `accuracy`)    |
-| `DELETE` | `/api/leaderboard/:id`              | Delete a single leaderboard entry (Admin)                                       |
-| `DELETE` | `/api/leaderboard`                  | Clear all leaderboard entries (Admin)                                           |
+| `POST`   | `/api/leaderboard`                  | Submit a score and return live rank (`overall` + language rank)                 |
+| `DELETE` | `/api/leaderboard/:id`              | Delete a single leaderboard entry (Admin auth required)                         |
+| `DELETE` | `/api/leaderboard`                  | Clear all leaderboard entries (Admin auth required)                             |
 | `GET`    | `/api/phrases`                      | List phrases (supports optional `?lang=all\|th\|en&tier=1..5`)                  |
-| `POST`   | `/api/phrases`                      | Create a new phrase (`lang`, `tier`, `text`)                                    |
-| `DELETE` | `/api/phrases/:id`                  | Delete a phrase by ID                                                           |
+| `POST`   | `/api/phrases`                      | Create a new phrase (Admin auth required)                                       |
+| `DELETE` | `/api/phrases/:id`                  | Delete a phrase by ID (Admin auth required)                                     |
 
 ## Database Schema
 
@@ -161,13 +174,30 @@ Defined in `migrations/0001_init.sql`:
    ```
 
 2. Copy the returned `database_id` into `wrangler.jsonc` under `d1_databases[0].database_id`.
-3. Apply migrations to the remote database:
+3. Generate a random `ADMIN_SESSION_SECRET` (256-bit hex) using OpenSSL or Node.js:
+
+   ```bash
+   # Option 1: OpenSSL (macOS / Linux)
+   openssl rand -hex 32
+
+   # Option 2: Node.js (cross-platform)
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+
+4. Set the production admin secrets (paste the generated value when prompted for `ADMIN_SESSION_SECRET`):
+
+   ```bash
+   npx wrangler secret put ADMIN_PASSWORD
+   npx wrangler secret put ADMIN_SESSION_SECRET
+   ```
+
+5. Apply migrations to the remote database:
 
    ```bash
    npm run db:migrate:remote
    ```
 
-4. Deploy the unified Worker + Static Assets app:
+6. Deploy the unified Worker + Static Assets app:
 
    ```bash
    npm run deploy

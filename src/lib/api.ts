@@ -7,8 +7,19 @@ import type {
   ScoreSubmission,
 } from '../shared/schemas';
 
+export class ApiError extends Error {
+  public readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
       ...init?.headers,
@@ -19,10 +30,35 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
 
   if (!response.ok) {
-    throw new Error(data?.error ?? `Request failed with status ${response.status}`);
+    throw new ApiError(
+      data?.error ?? `Request failed with status ${response.status}`,
+      response.status,
+    );
   }
 
   return data as T;
+}
+
+export interface AdminSession {
+  authenticated: boolean;
+  configured: boolean;
+}
+
+export function fetchAdminSession() {
+  return requestJson<AdminSession>('/api/admin/me');
+}
+
+export function adminLogin(password: string) {
+  return requestJson<{ authenticated: boolean }>('/api/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+export function adminLogout() {
+  return requestJson<{ authenticated: boolean }>('/api/admin/logout', {
+    method: 'POST',
+  });
 }
 
 export function fetchLeaderboard(lang: LeaderboardLangFilter = 'all') {
