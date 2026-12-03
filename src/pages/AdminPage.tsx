@@ -97,30 +97,32 @@ const BUILTIN_EN_COUNT =
 
 const SETTINGS_PRESETS: Array<{ label: string; values: LiveGameSettings }> = [
   {
-    label: 'Normal Round (30s)',
+    label: 'Office Booth (25s · Recommended)',
     values: DEFAULT_LIVE_GAME_SETTINGS,
   },
   {
-    label: 'Arcade Fast (15s)',
+    label: 'Fast Queue (20s)',
     values: {
       ...DEFAULT_LIVE_GAME_SETTINGS,
-      initial_seconds: 15,
-      easy_bonus_seconds: 3,
-      medium_bonus_seconds: 4,
-      boss_bonus_seconds: 5,
+      initial_seconds: 20,
+      easy_bonus_seconds: 4,
+      medium_bonus_seconds: 7,
+      boss_bonus_seconds: 10,
+      streak_bonus_seconds: 1,
     },
   },
   {
-    label: 'Sudden Death Finals (12s)',
+    label: 'Sudden Death Finals (15s)',
     values: {
       ...DEFAULT_LIVE_GAME_SETTINGS,
-      initial_seconds: 12,
-      danger_threshold_seconds: 4,
+      initial_seconds: 15,
+      danger_threshold_seconds: 5,
       easy_max_bomb: 2,
-      easy_bonus_seconds: 2,
+      easy_bonus_seconds: 3,
       medium_max_bomb: 5,
-      medium_bonus_seconds: 3,
-      boss_bonus_seconds: 4,
+      medium_bonus_seconds: 5,
+      boss_bonus_seconds: 7,
+      streak_bonus_seconds: 1,
     },
   },
 ];
