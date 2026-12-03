@@ -11,7 +11,7 @@
     {
       "binding": "DB",
       "database_name": "bomb-type-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4c5334da-b93f-4392-b5ba-16a866c5d4ae",
       "migrations_dir": "migrations",
     },
   ],
