@@ -17,7 +17,7 @@ export const usePlayerStore = create<PlayerState>()(
         set({
           player: {
             name: name.trim(),
-            squad: squad.trim(),
+            squad: squad.trim().toUpperCase(),
             lang,
           },
         }),

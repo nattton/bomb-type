@@ -279,9 +279,9 @@ api.get('/leaderboard', async (c) => {
           .prepare(
             `WITH ranked AS (
                SELECT
-                 id, name, squad, lang, bombs_defused, wpm, accuracy, created_at,
+                 id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at,
                  ROW_NUMBER() OVER (
-                   PARTITION BY LOWER(TRIM(name)), LOWER(TRIM(squad)), lang
+                   PARTITION BY LOWER(TRIM(name)), UPPER(TRIM(squad)), lang
                    ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
                  ) AS rn
                FROM leaderboard
@@ -297,9 +297,9 @@ api.get('/leaderboard', async (c) => {
           .prepare(
             `WITH ranked AS (
                SELECT
-                 id, name, squad, lang, bombs_defused, wpm, accuracy, created_at,
+                 id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at,
                  ROW_NUMBER() OVER (
-                   PARTITION BY LOWER(TRIM(name)), LOWER(TRIM(squad)), lang
+                   PARTITION BY LOWER(TRIM(name)), UPPER(TRIM(squad)), lang
                    ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
                  ) AS rn
                FROM leaderboard
@@ -316,7 +316,7 @@ api.get('/leaderboard', async (c) => {
     : lang === 'all'
       ? await db
           .prepare(
-            `SELECT id, name, squad, lang, bombs_defused, wpm, accuracy, created_at
+            `SELECT id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at
              FROM leaderboard
              ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
              LIMIT 20`,
@@ -324,7 +324,7 @@ api.get('/leaderboard', async (c) => {
           .all<LeaderboardEntry>()
       : await db
           .prepare(
-            `SELECT id, name, squad, lang, bombs_defused, wpm, accuracy, created_at
+            `SELECT id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at
              FROM leaderboard
              WHERE lang = ?
              ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
@@ -338,14 +338,14 @@ api.get('/leaderboard', async (c) => {
       ? await db
           .prepare(
             `SELECT
-               squad,
+               UPPER(TRIM(squad)) AS squad,
                SUM(bombs_defused) AS total_bombs_defused,
                ROUND(AVG(wpm), 1) AS avg_wpm,
                ROUND(AVG(accuracy), 1) AS avg_accuracy,
                COUNT(*) AS player_count,
                MAX(bombs_defused) AS best_bombs_defused
              FROM leaderboard
-             GROUP BY squad
+             GROUP BY UPPER(TRIM(squad))
              ORDER BY total_bombs_defused DESC, avg_wpm DESC
              LIMIT 10`,
           )
@@ -353,7 +353,7 @@ api.get('/leaderboard', async (c) => {
       : await db
           .prepare(
             `SELECT
-               squad,
+               UPPER(TRIM(squad)) AS squad,
                SUM(bombs_defused) AS total_bombs_defused,
                ROUND(AVG(wpm), 1) AS avg_wpm,
                ROUND(AVG(accuracy), 1) AS avg_accuracy,
@@ -361,7 +361,7 @@ api.get('/leaderboard', async (c) => {
                MAX(bombs_defused) AS best_bombs_defused
              FROM leaderboard
              WHERE lang = ?
-             GROUP BY squad
+             GROUP BY UPPER(TRIM(squad))
              ORDER BY total_bombs_defused DESC, avg_wpm DESC
              LIMIT 10`,
           )

@@ -67,9 +67,9 @@ export function QuickLoginCard({ onLogin }: QuickLoginCardProps) {
             <input
               type="text"
               value={squad}
-              onChange={(e) => setSquad(e.target.value)}
-              placeholder="Your squad name"
-              className="w-full rounded-2xl border border-[#4d84f5]/30 bg-[#00122e]/80 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#4d84f5] focus:ring-2 focus:ring-[#0050f0]/40 focus:outline-none"
+              onChange={(e) => setSquad(e.target.value.toUpperCase())}
+              placeholder="YOUR SQUAD NAME"
+              className="w-full rounded-2xl border border-[#4d84f5]/30 bg-[#00122e]/80 px-4 py-2.5 text-sm uppercase text-white placeholder:text-slate-500 focus:border-[#4d84f5] focus:ring-2 focus:ring-[#0050f0]/40 focus:outline-none"
             />
           </label>
 

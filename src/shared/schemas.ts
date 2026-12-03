@@ -12,7 +12,8 @@ export const playerInfoSchema = z.object({
     .string()
     .trim()
     .min(1, 'Squad is required')
-    .max(40, 'Squad must be at most 40 characters'),
+    .max(40, 'Squad must be at most 40 characters')
+    .transform((value) => value.toUpperCase()),
   lang: langSchema,
 });
 export type PlayerInfo = z.infer<typeof playerInfoSchema>;
