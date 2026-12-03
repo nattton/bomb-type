@@ -17,15 +17,24 @@ export const playerInfoSchema = z.object({
 });
 export type PlayerInfo = z.infer<typeof playerInfoSchema>;
 
+export const startGameSessionSchema = playerInfoSchema;
+export type StartGameSessionInput = z.infer<typeof startGameSessionSchema>;
+
 export const scoreSubmissionSchema = playerInfoSchema.extend({
-  bombs_defused: z.number().int().min(0).max(10_000),
-  wpm: z.number().min(0).max(500),
+  session_id: z.string().uuid().optional(),
+  bombs_defused: z.number().int().min(0).max(200),
+  wpm: z.number().min(0).max(250),
   accuracy: z.number().min(0).max(100),
+  correct_chars: z.number().int().min(0).max(50_000).optional(),
+  total_keystrokes: z.number().int().min(0).max(100_000).optional(),
 });
 export type ScoreSubmission = z.infer<typeof scoreSubmissionSchema>;
 
-export const leaderboardEntrySchema = scoreSubmissionSchema.extend({
+export const leaderboardEntrySchema = playerInfoSchema.extend({
   id: z.number().int().positive(),
+  bombs_defused: z.number().int().min(0),
+  wpm: z.number().min(0),
+  accuracy: z.number().min(0).max(100),
   created_at: z.string(),
 });
 export type LeaderboardEntry = z.infer<typeof leaderboardEntrySchema>;

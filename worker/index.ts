@@ -7,6 +7,7 @@ import {
   liveGameSettingsSchema,
   phrasesQuerySchema,
   scoreSubmissionSchema,
+  startGameSessionSchema,
   type LeaderboardEntry,
   type LiveGameSettings,
   type Phrase,
@@ -121,27 +122,109 @@ api.post('/admin/logout', (c) => {
   return c.json({ authenticated: false });
 });
 
-api.get('/settings', async (c) => {
+interface GameSessionRow {
+  id: string;
+  name: string;
+  squad: string;
+  lang: 'th' | 'en';
+  started_at: number;
+  initial_seconds: number;
+  used: number;
+}
+
+const MAX_HUMAN_WPM = 220;
+const MIN_CHARS_PER_BOMB = 10;
+const COUNTDOWN_BUFFER_SECONDS = 2.5;
+const SESSION_RETENTION_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+async function loadLiveSettings(db: D1Database): Promise<LiveGameSettings> {
   try {
-    const row = await c.env.DB.prepare('SELECT value FROM settings WHERE key = ?')
+    const row = await db
+      .prepare('SELECT value FROM settings WHERE key = ?')
       .bind('game')
       .first<{ value: string }>();
 
-    if (!row?.value) {
-      return c.json({ settings: DEFAULT_LIVE_GAME_SETTINGS });
-    }
+    if (!row?.value) return DEFAULT_LIVE_GAME_SETTINGS;
 
     const parsed = liveGameSettingsSchema.safeParse({
       ...DEFAULT_LIVE_GAME_SETTINGS,
       ...(JSON.parse(row.value) as Partial<LiveGameSettings>),
     });
-
-    return c.json({
-      settings: parsed.success ? parsed.data : DEFAULT_LIVE_GAME_SETTINGS,
-    });
+    return parsed.success ? parsed.data : DEFAULT_LIVE_GAME_SETTINGS;
   } catch {
-    return c.json({ settings: DEFAULT_LIVE_GAME_SETTINGS });
+    return DEFAULT_LIVE_GAME_SETTINGS;
   }
+}
+
+function computeMaxPossibleBonuses(bombsDefused: number, settings: LiveGameSettings): number {
+  let bonus = 0;
+  for (let bomb = 1; bomb <= bombsDefused; bomb += 1) {
+    if (bomb <= settings.easy_max_bomb) {
+      bonus += settings.easy_bonus_seconds;
+    } else if (bomb <= settings.medium_max_bomb) {
+      bonus += settings.medium_bonus_seconds;
+    } else {
+      bonus += settings.boss_bonus_seconds;
+    }
+    if (bomb >= settings.streak_threshold) {
+      bonus += settings.streak_bonus_seconds;
+    }
+  }
+  return bonus;
+}
+
+async function isAdminRequest(env: WorkerBindings, token: string | undefined): Promise<boolean> {
+  const configuredPassword = env.ADMIN_PASSWORD?.trim();
+  const secret = getSessionSecret(env);
+  if (!configuredPassword || !secret) return false;
+  return verifyAdminSession(token, secret);
+}
+
+api.get('/settings', async (c) => {
+  const settings = await loadLiveSettings(c.env.DB);
+  return c.json({ settings });
+});
+
+api.post('/game/start', async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const parsed = startGameSessionSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Invalid player info',
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
+
+  const settings = await loadLiveSettings(c.env.DB);
+  const sessionId = crypto.randomUUID();
+  const startedAt = Date.now();
+  const { name, squad, lang } = parsed.data;
+
+  await c.env.DB.prepare(
+    `INSERT INTO game_sessions (id, name, squad, lang, started_at, initial_seconds, used)
+     VALUES (?, ?, ?, ?, ?, ?, 0)`,
+  )
+    .bind(sessionId, name, squad, lang, startedAt, settings.initial_seconds)
+    .run();
+
+  // Best-effort cleanup of old sessions
+  c.executionCtx.waitUntil(
+    c.env.DB.prepare('DELETE FROM game_sessions WHERE started_at < ?')
+      .bind(startedAt - SESSION_RETENTION_MS)
+      .run()
+      .catch(() => undefined),
+  );
+
+  return c.json({ session_id: sessionId, started_at: startedAt }, 201);
 });
 
 api.put('/settings', requireAdmin, async (c) => {
@@ -311,14 +394,111 @@ api.post('/leaderboard', async (c) => {
     );
   }
 
-  const { name, squad, lang, bombs_defused, wpm, accuracy } = parsed.data;
+  const {
+    session_id,
+    name,
+    squad,
+    lang,
+    bombs_defused,
+    wpm,
+    accuracy,
+    correct_chars,
+    total_keystrokes,
+  } = parsed.data;
+
+  const isAdminSync = await isAdminRequest(c.env, getCookie(c, ADMIN_COOKIE_NAME));
+  let verifiedWpm = wpm;
+  let verifiedAccuracy = accuracy;
+
+  if (!isAdminSync) {
+    if (!session_id) {
+      return c.json({ error: 'Missing game session token. Start a game normally to submit.' }, 403);
+    }
+
+    const session = await c.env.DB.prepare(
+      'SELECT id, name, squad, lang, started_at, initial_seconds, used FROM game_sessions WHERE id = ?',
+    )
+      .bind(session_id)
+      .first<GameSessionRow>();
+
+    if (!session) {
+      return c.json({ error: 'Invalid or expired game session.' }, 403);
+    }
+
+    if (session.used === 1) {
+      return c.json({ error: 'This game session has already been submitted.' }, 409);
+    }
+
+    if (session.name !== name || session.squad !== squad || session.lang !== lang) {
+      return c.json({ error: 'Player info does not match the active game session.' }, 403);
+    }
+
+    // Atomically mark session as consumed to prevent replay attacks
+    const consumeResult = await c.env.DB.prepare(
+      'UPDATE game_sessions SET used = 1 WHERE id = ? AND used = 0',
+    )
+      .bind(session_id)
+      .run();
+
+    if (!consumeResult.meta.changes) {
+      return c.json({ error: 'This game session has already been submitted.' }, 409);
+    }
+
+    // Server-side physics & timing checks
+    const settings = await loadLiveSettings(c.env.DB);
+    const serverElapsedSec = (Date.now() - session.started_at) / 1000;
+    const minPossibleSec = Math.max(4, session.initial_seconds - 1.5);
+    const maxPossibleSec =
+      session.initial_seconds +
+      computeMaxPossibleBonuses(bombs_defused, settings) +
+      COUNTDOWN_BUFFER_SECONDS +
+      18;
+
+    if (serverElapsedSec < minPossibleSec) {
+      return c.json({ error: 'Run completed too quickly to be valid.' }, 422);
+    }
+
+    if (serverElapsedSec > maxPossibleSec) {
+      return c.json({ error: 'Game session timed out or exceeded maximum duration.' }, 422);
+    }
+
+    if (bombs_defused > 0 && correct_chars !== undefined) {
+      if (correct_chars < bombs_defused * MIN_CHARS_PER_BOMB) {
+        return c.json({ error: 'Character count does not match bombs defused.' }, 422);
+      }
+    }
+
+    if (correct_chars !== undefined) {
+      if (total_keystrokes !== undefined && correct_chars > total_keystrokes) {
+        return c.json({ error: 'Invalid keystroke telemetry.' }, 422);
+      }
+
+      const typingSec = Math.max(serverElapsedSec - COUNTDOWN_BUFFER_SECONDS, 1);
+      const serverWpm =
+        correct_chars > 0 ? Math.round((correct_chars / 5 / (typingSec / 60)) * 10) / 10 : 0;
+
+      if (serverWpm > MAX_HUMAN_WPM || wpm > MAX_HUMAN_WPM) {
+        return c.json({ error: 'Typing speed exceeded human verification limit.' }, 422);
+      }
+
+      verifiedWpm = serverWpm;
+      if (total_keystrokes !== undefined) {
+        verifiedAccuracy =
+          total_keystrokes === 0
+            ? 0
+            : Math.min(100, Math.round((correct_chars / total_keystrokes) * 1000) / 10);
+      }
+    } else if (wpm > MAX_HUMAN_WPM) {
+      return c.json({ error: 'Typing speed exceeded human verification limit.' }, 422);
+    }
+  }
 
   const inserted = await c.env.DB.prepare(
     `INSERT INTO leaderboard (name, squad, lang, bombs_defused, wpm, accuracy)
      VALUES (?, ?, ?, ?, ?, ?)
      RETURNING id, name, squad, lang, bombs_defused, wpm, accuracy, created_at`,
   )
-    .bind(name, squad, lang, bombs_defused, wpm, accuracy)
+    .bind(name, squad, lang, bombs_defused, verifiedWpm, verifiedAccuracy)
     .first<LeaderboardEntry>();
 
   if (!inserted) {

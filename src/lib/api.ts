@@ -6,6 +6,7 @@ import type {
   LiveGameSettings,
   Phrase,
   ScoreSubmission,
+  StartGameSessionInput,
 } from '../shared/schemas';
 
 export class ApiError extends Error {
@@ -69,6 +70,13 @@ export function fetchGameSettings() {
 export function updateGameSettings(payload: LiveGameSettings) {
   return requestJson<{ settings: LiveGameSettings }>('/api/settings', {
     method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function startGameSession(payload: StartGameSessionInput) {
+  return requestJson<{ session_id: string; started_at: number }>('/api/game/start', {
+    method: 'POST',
     body: JSON.stringify(payload),
   });
 }

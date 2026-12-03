@@ -25,9 +25,11 @@ import { DEFAULT_PHRASES, numericTierToPhraseTier, type PhraseTier } from '../da
 import { soundManager } from '../engine/SoundManager';
 import { useBombTimer } from '../hooks/useBombTimer';
 import {
+  ApiError,
   fetchGameSettings,
   fetchLeaderboard,
   fetchPhrases,
+  startGameSession,
   submitScore,
   type ScoreRank,
 } from '../lib/api';
@@ -96,8 +98,9 @@ export function GamePage() {
   );
   const [confettiKey, setConfettiKey] = useState<number | null>(null);
   const [submissionStatus, setSubmissionStatus] = useState<
-    'idle' | 'submitting' | 'saved' | 'offline'
+    'idle' | 'submitting' | 'saved' | 'offline' | 'rejected'
   >('idle');
+  const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
 
   const usedPhrasesRef = useRef<Set<string>>(new Set());
   const sessionCorrectRef = useRef(0);
@@ -105,6 +108,7 @@ export function GamePage() {
   const sessionStartRef = useRef<number | null>(null);
   const bombsDefusedRef = useRef(0);
   const perfectStreakRef = useRef(0);
+  const gameSessionIdRef = useRef<string | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const stampTimerRef = useRef<number | null>(null);
 
@@ -190,10 +194,17 @@ export function GamePage() {
         soundManager.playPerfectStreakChime();
       }
     },
-    onError: (_err, payload) => {
-      saveOfflineScore(payload);
+    onError: (err, payload) => {
       setSubmittedEntryId(null);
       setSubmittedRank(null);
+
+      if (err instanceof ApiError && [400, 403, 409, 422].includes(err.status)) {
+        setRejectionMessage(err.message);
+        setSubmissionStatus('rejected');
+        return;
+      }
+
+      saveOfflineScore(payload);
       setSubmissionStatus('offline');
 
       const isNewPersonalBest = checkAndUpdatePersonalBest(
@@ -239,12 +250,15 @@ export function GamePage() {
       if (player) {
         setSubmissionStatus('submitting');
         submitScoreMutation.mutate({
+          session_id: gameSessionIdRef.current ?? undefined,
           name: player.name,
           squad: player.squad,
           lang: player.lang,
           bombs_defused: defused,
           wpm,
           accuracy,
+          correct_chars: correct,
+          total_keystrokes: total,
         });
       }
     }, GAME_SETTINGS.effects.explosionToResultDelayMs);
@@ -279,6 +293,7 @@ export function GamePage() {
     sessionStartRef.current = null;
     bombsDefusedRef.current = 0;
     perfectStreakRef.current = 0;
+    gameSessionIdRef.current = null;
 
     setBombsDefused(0);
     setPerfectStreak(0);
@@ -288,8 +303,17 @@ export function GamePage() {
     setSubmittedRank(null);
     setHighScoreBanner(null);
     setConfettiKey(null);
+    setRejectionMessage(null);
     setSubmissionStatus('idle');
     resetTimer(liveSettingsRef.current.initial_seconds);
+
+    void startGameSession(player)
+      .then((res) => {
+        gameSessionIdRef.current = res.session_id;
+      })
+      .catch(() => {
+        gameSessionIdRef.current = null;
+      });
 
     setCountdownStep(3);
     setPhase('COUNTDOWN');
@@ -729,6 +753,11 @@ export function GamePage() {
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-mono text-xs text-amber-300">
                   <CloudOff className="size-3.5" />
                   Offline — score saved locally
+                </span>
+              )}
+              {submissionStatus === 'rejected' && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-3.5 py-1.5 font-mono text-xs text-rose-200">
+                  Score rejected: {rejectionMessage ?? 'Verification failed'}
                 </span>
               )}
             </div>
