@@ -1,146 +1,569 @@
-import { useQuery } from '@tanstack/react-query';
-import { Bomb, CheckCircle2, Terminal } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { fetchPhrases } from '../lib/api';
-import { playerInfoSchema, type Lang } from '../shared/schemas';
-import { useGameStore } from '../store/gameStore';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Bomb,
+  CheckCircle2,
+  CloudOff,
+  Keyboard,
+  LogOut,
+  Play,
+  RotateCcw,
+  Trophy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BombVisual } from '../components/BombVisual';
+import { QuickLoginCard } from '../components/QuickLoginCard';
+import { TypingDisplay } from '../components/TypingDisplay';
+import { GAME_SETTINGS, getDifficultyForBomb } from '../config/gameSettings';
+import { DEFAULT_PHRASES, numericTierToPhraseTier, type PhraseTier } from '../data/defaultPhrases';
+import { soundManager } from '../engine/SoundManager';
+import { useBombTimer } from '../hooks/useBombTimer';
+import { fetchPhrases, submitScore } from '../lib/api';
+import type { Lang, ScoreSubmission } from '../shared/schemas';
+import { usePlayerStore } from '../store/usePlayerStore';
+
+type GamePhase = 'IDLE' | 'COUNTDOWN' | 'PLAYING' | 'RESULT';
+type CountdownStep = 3 | 2 | 1 | 'GO';
+
+interface RunResult {
+  bombsDefused: number;
+  wpm: number;
+  accuracy: number;
+}
+
+const INITIAL_BOMB_SECONDS = GAME_SETTINGS.timer.initialSeconds;
+const OFFLINE_SCORES_KEY = 'bomb-type-offline-scores';
+
+function saveScoreOffline(payload: ScoreSubmission): void {
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_SCORES_KEY);
+    const existing: Array<ScoreSubmission & { saved_at: string }> = raw ? JSON.parse(raw) : [];
+    existing.push({ ...payload, saved_at: new Date().toISOString() });
+    window.localStorage.setItem(OFFLINE_SCORES_KEY, JSON.stringify(existing));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function GamePage() {
-  const { player, setPlayer } = useGameStore();
-  const [name, setName] = useState(player.name);
-  const [squad, setSquad] = useState(player.squad);
-  const [lang, setLang] = useState<Lang>(player.lang);
-  const [error, setError] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const queryClient = useQueryClient();
+  const { player, login, setLang, logout } = usePlayerStore();
 
-  const phrasesQuery = useQuery({
-    queryKey: ['phrases', lang],
-    queryFn: () => fetchPhrases({ lang }),
+  const [phase, setPhase] = useState<GamePhase>('IDLE');
+  const [countdownStep, setCountdownStep] = useState<CountdownStep>(3);
+  const [bombsDefused, setBombsDefused] = useState(0);
+  const [currentPhrase, setCurrentPhrase] = useState('');
+  const [defuseStamp, setDefuseStamp] = useState<{ key: number; bonus: number } | null>(null);
+  const [isMuted, setIsMuted] = useState(() => soundManager.isMuted());
+  const [explosionShakeKey, setExplosionShakeKey] = useState(0);
+  const [runResult, setRunResult] = useState<RunResult | null>(null);
+  const [submissionStatus, setSubmissionStatus] = useState<
+    'idle' | 'submitting' | 'saved' | 'offline'
+  >('idle');
+
+  const usedPhrasesRef = useRef<Set<string>>(new Set());
+  const sessionCorrectRef = useRef(0);
+  const sessionTotalRef = useRef(0);
+  const sessionStartRef = useRef<number | null>(null);
+  const bombsDefusedRef = useRef(0);
+  const transitionTimerRef = useRef<number | null>(null);
+  const stampTimerRef = useRef<number | null>(null);
+
+  const activeLang: Lang = player?.lang ?? 'en';
+  const currentBombNumber = bombsDefused + 1;
+  const currentDifficulty = getDifficultyForBomb(currentBombNumber);
+
+  const customPhrasesQuery = useQuery({
+    queryKey: ['phrases', activeLang],
+    queryFn: () => fetchPhrases({ lang: activeLang }),
+    enabled: player !== null,
   });
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const parsed = playerInfoSchema.safeParse({ name, squad, lang });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Invalid player details');
-      setReady(false);
-      return;
+  const customPhrasesByTier = useMemo(() => {
+    const grouped: Record<PhraseTier, string[]> = { EASY: [], MEDIUM: [], BOSS: [] };
+    for (const item of customPhrasesQuery.data?.phrases ?? []) {
+      grouped[numericTierToPhraseTier(item.tier)].push(item.text);
+    }
+    return grouped;
+  }, [customPhrasesQuery.data]);
+
+  const pickPhrase = useCallback(
+    (lang: Lang, tier: PhraseTier): string => {
+      const pool = [...DEFAULT_PHRASES[lang][tier], ...customPhrasesByTier[tier]];
+      if (pool.length === 0) return '';
+
+      const unused = pool.filter((item) => !usedPhrasesRef.current.has(item));
+      const source = unused.length > 0 ? unused : pool;
+      const chosen = source[Math.floor(Math.random() * source.length)];
+      usedPhrasesRef.current.add(chosen);
+      return chosen;
+    },
+    [customPhrasesByTier],
+  );
+
+  const pickPhraseRef = useRef(pickPhrase);
+  useEffect(() => {
+    pickPhraseRef.current = pickPhrase;
+  }, [pickPhrase]);
+
+  const submitScoreMutation = useMutation({
+    mutationFn: submitScore,
+    onSuccess: () => {
+      setSubmissionStatus('saved');
+      queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
+    },
+    onError: (_err, payload) => {
+      saveScoreOffline(payload);
+      setSubmissionStatus('offline');
+    },
+  });
+
+  const handleExplode = useCallback(() => {
+    soundManager.playExplosion();
+    setExplosionShakeKey((k) => k + 1);
+
+    const endTime = Date.now();
+    const correct = sessionCorrectRef.current;
+    const total = sessionTotalRef.current;
+    const elapsedMs =
+      sessionStartRef.current !== null ? Math.max(endTime - sessionStartRef.current, 1000) : 1000;
+    const wpm = correct > 0 ? Math.round((correct / 5 / (elapsedMs / 60_000)) * 10) / 10 : 0;
+    const accuracy = total === 0 ? 0 : Math.round((correct / total) * 1000) / 10;
+    const defused = bombsDefusedRef.current;
+
+    const finalResult: RunResult = {
+      bombsDefused: defused,
+      wpm,
+      accuracy,
+    };
+    setRunResult(finalResult);
+
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
     }
 
-    setError(null);
-    setPlayer(parsed.data);
-    setReady(true);
+    transitionTimerRef.current = window.setTimeout(() => {
+      setPhase('RESULT');
+      if (player) {
+        setSubmissionStatus('submitting');
+        submitScoreMutation.mutate({
+          name: player.name,
+          squad: player.squad,
+          lang: player.lang,
+          bombs_defused: defused,
+          wpm,
+          accuracy,
+        });
+      }
+    }, GAME_SETTINGS.effects.explosionToResultDelayMs);
+  }, [player, submitScoreMutation]);
+
+  const {
+    timeLeft,
+    isDanger,
+    isExploded,
+    start: startTimer,
+    addTime,
+    stop: stopTimer,
+    reset: resetTimer,
+  } = useBombTimer({
+    initialSeconds: INITIAL_BOMB_SECONDS,
+    dangerThreshold: GAME_SETTINGS.timer.dangerThresholdSeconds,
+    onTick: (urgent) => soundManager.playTick(urgent),
+    onExplode: handleExplode,
+  });
+
+  const startCountdown = useCallback(() => {
+    if (!player) return;
+    soundManager.unlock();
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+
+    usedPhrasesRef.current.clear();
+    sessionCorrectRef.current = 0;
+    sessionTotalRef.current = 0;
+    sessionStartRef.current = null;
+    bombsDefusedRef.current = 0;
+
+    setBombsDefused(0);
+    setDefuseStamp(null);
+    setRunResult(null);
+    setSubmissionStatus('idle');
+    resetTimer(INITIAL_BOMB_SECONDS);
+
+    setCountdownStep(3);
+    setPhase('COUNTDOWN');
+  }, [player, resetTimer]);
+
+  // Run the 3 -> 2 -> 1 -> GO! countdown sequence
+  useEffect(() => {
+    if (phase !== 'COUNTDOWN' || !player) return;
+
+    const steps: CountdownStep[] = [3, 2, 1, 'GO'];
+    let idx = 0;
+    setCountdownStep(steps[0]);
+    soundManager.playCountdownBeep(false);
+
+    const interval = window.setInterval(() => {
+      idx += 1;
+      if (idx < steps.length) {
+        const step = steps[idx];
+        setCountdownStep(step);
+        soundManager.playCountdownBeep(step === 'GO');
+      } else {
+        window.clearInterval(interval);
+        const firstPhrase = pickPhraseRef.current(player.lang, getDifficultyForBomb(1).tier);
+        setCurrentPhrase(firstPhrase);
+        sessionStartRef.current = Date.now();
+        setPhase('PLAYING');
+        startTimer(INITIAL_BOMB_SECONDS);
+      }
+    }, GAME_SETTINGS.countdown.stepDurationMs);
+
+    return () => window.clearInterval(interval);
+  }, [phase, player, startTimer]);
+
+  // Keyboard shortcuts for IDLE (Space / Enter) and RESULT (Space)
+  useEffect(() => {
+    if (!player) return;
+    if (phase !== 'IDLE' && phase !== 'RESULT') return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.tagName === 'A')
+      ) {
+        return;
+      }
+
+      if (phase === 'IDLE' && (event.code === 'Space' || event.code === 'Enter')) {
+        event.preventDefault();
+        startCountdown();
+      } else if (phase === 'RESULT' && event.code === 'Space') {
+        event.preventDefault();
+        startCountdown();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [phase, player, startCountdown]);
+
+  // Clean up timers on unmount
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+      if (stampTimerRef.current !== null) {
+        window.clearTimeout(stampTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleKeystroke = useCallback((correct: boolean) => {
+    sessionTotalRef.current += 1;
+    if (correct) {
+      sessionCorrectRef.current += 1;
+      soundManager.playKeyClick();
+    } else {
+      soundManager.playErrorBuzz();
+    }
+  }, []);
+
+  const handlePhraseComplete = useCallback(() => {
+    if (!player || phase !== 'PLAYING') return;
+
+    const completedBomb = bombsDefusedRef.current + 1;
+    const { bonus } = getDifficultyForBomb(completedBomb);
+
+    soundManager.playDefusedChime();
+    addTime(bonus);
+
+    const nextDefused = bombsDefusedRef.current + 1;
+    bombsDefusedRef.current = nextDefused;
+    setBombsDefused(nextDefused);
+
+    const stampKey = Date.now();
+    setDefuseStamp({ key: stampKey, bonus });
+    if (stampTimerRef.current !== null) {
+      window.clearTimeout(stampTimerRef.current);
+    }
+    stampTimerRef.current = window.setTimeout(() => {
+      setDefuseStamp(null);
+    }, GAME_SETTINGS.effects.defuseStampDurationMs);
+
+    const nextDifficulty = getDifficultyForBomb(nextDefused + 1);
+    const nextPhrase = pickPhraseRef.current(player.lang, nextDifficulty.tier);
+    setCurrentPhrase(nextPhrase);
+  }, [player, phase, addTime]);
+
+  const handleLogout = useCallback(() => {
+    stopTimer();
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+    setPhase('IDLE');
+    setBombsDefused(0);
+    setRunResult(null);
+    setSubmissionStatus('idle');
+    logout();
+  }, [logout, stopTimer]);
+
+  const handleToggleMute = () => {
+    const nextMuted = soundManager.toggleMute();
+    setIsMuted(nextMuted);
+  };
+
+  if (!player) {
+    return <QuickLoginCard onLogin={login} />;
   }
 
+  const canSwitchOrLogout = phase === 'IDLE' || phase === 'RESULT';
+
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-6 shadow-lg">
-        <div className="mb-6 flex items-start justify-between gap-4">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-widest text-amber-400">
-              Phase 1 // System Online
-            </p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-zinc-50">
-              BOMB TYPE: Programmer Edition
-            </h1>
-            <p className="mt-1 text-sm text-zinc-400">
-              Register operator details and select a phrase language before arming the timer.
-            </p>
+    <div
+      key={explosionShakeKey}
+      className={`mx-auto max-w-3xl space-y-6 ${
+        isExploded && phase === 'PLAYING' ? 'animate-explosion-shake' : ''
+      }`}
+    >
+      {/* Persistent Top Player Bar */}
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/80 px-5 py-3.5">
+        <div className="flex items-center gap-3">
+          <div className="flex size-10 items-center justify-center rounded-xl border border-amber-400/30 bg-amber-400/10 text-amber-400">
+            <Bomb className="size-5" />
           </div>
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-red-400">
-            <Bomb className="size-6" />
+          <div>
+            <p className="text-sm font-semibold text-zinc-100">
+              {player.name} <span className="mx-1 text-zinc-600">•</span>{' '}
+              <span className="font-mono text-amber-300">{player.squad}</span>
+            </p>
+            <p className="font-mono text-xs text-zinc-500">
+              {phase === 'PLAYING'
+                ? `Bombs Defused: ${bombsDefused}`
+                : phase === 'COUNTDOWN'
+                  ? 'Arming bomb...'
+                  : 'Ready for defusal'}
+            </p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                Operator Name
-              </span>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Alice"
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none"
-              />
-            </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+            className="flex size-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-100"
+          >
+            {isMuted ? <VolumeX className="size-4 text-red-400" /> : <Volume2 className="size-4" />}
+          </button>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                Squad
-              </span>
-              <input
-                type="text"
-                value={squad}
-                onChange={(e) => setSquad(e.target.value)}
-                placeholder="e.g. Platform"
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <fieldset className="space-y-1.5">
-            <legend className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-              Language Track
-            </legend>
-            <div className="grid grid-cols-2 gap-3">
-              {(['en', 'th'] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => setLang(option)}
-                  className={`rounded-lg border px-4 py-2.5 font-mono text-sm font-semibold transition ${
-                    lang === option
-                      ? 'border-amber-400 bg-amber-400/10 text-amber-300'
-                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                  }`}
-                >
-                  {option === 'en' ? 'EN — English / Code' : 'TH — ภาษาไทย'}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          {error && (
-            <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {error}
-            </p>
-          )}
-
-          <div className="flex items-center justify-between pt-2">
-            <div className="flex items-center gap-2 font-mono text-xs text-zinc-400">
-              <Terminal className="size-4 text-zinc-500" />
-              {phrasesQuery.isLoading ? (
-                <span>Checking phrase bank...</span>
-              ) : phrasesQuery.isError ? (
-                <span className="text-red-400">API offline</span>
-              ) : (
-                <span>
-                  {phrasesQuery.data?.phrases.length ?? 0} {lang.toUpperCase()} phrases loaded
-                </span>
-              )}
-            </div>
-
+          <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
             <button
-              type="submit"
-              className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-amber-300"
+              type="button"
+              disabled={!canSwitchOrLogout}
+              onClick={() => setLang('th')}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition disabled:opacity-50 ${
+                player.lang === 'th'
+                  ? 'bg-amber-400 text-zinc-950'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
             >
-              Lock In Operator
+              🇹🇭 TH
+            </button>
+            <button
+              type="button"
+              disabled={!canSwitchOrLogout}
+              onClick={() => setLang('en')}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition disabled:opacity-50 ${
+                player.lang === 'en'
+                  ? 'bg-amber-400 text-zinc-950'
+                  : 'text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              🇺🇸 EN
             </button>
           </div>
-        </form>
-      </section>
 
-      {ready && (
-        <section className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-200">
-          <CheckCircle2 className="size-5 shrink-0 text-emerald-400" />
-          <div>
-            Operator <span className="font-mono font-semibold">{player.name}</span> (
-            <span className="font-mono">{player.squad}</span>,{' '}
-            <span className="font-mono uppercase">{player.lang}</span>) locked in. Ready for Phase 2
-            typing &amp; bomb defusal engine.
+          {canSwitchOrLogout && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300"
+            >
+              <LogOut className="size-3.5" />
+              Logout / Switch Player
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* IDLE SCREEN */}
+      {phase === 'IDLE' && (
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-8 text-center shadow-2xl space-y-6">
+          <div className="mx-auto inline-flex items-center gap-2.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-sm font-semibold text-amber-300">
+            <Keyboard className="size-4 shrink-0" />
+            <span>
+              {player.lang === 'th' ? 'กรุณาเปลี่ยนคีย์บอร์ดเป็นภาษาไทย' : 'Switch keyboard to English'}
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <p className="font-mono text-6xl font-black tracking-tight text-red-500 drop-shadow-[0_0_16px_rgba(239,68,68,0.55)] tabular-nums">
+              {INITIAL_BOMB_SECONDS.toFixed(2).padStart(5, '0')}
+            </p>
+            <p className="font-mono text-xs uppercase tracking-widest text-zinc-500">
+              Bombs 1-{GAME_SETTINGS.difficulty.easy.maxBomb}: EASY (+
+              {GAME_SETTINGS.difficulty.easy.bonusSeconds}s) · Bombs{' '}
+              {GAME_SETTINGS.difficulty.easy.maxBomb + 1}-{GAME_SETTINGS.difficulty.medium.maxBomb}:
+              MEDIUM (+{GAME_SETTINGS.difficulty.medium.bonusSeconds}s) · Bombs{' '}
+              {GAME_SETTINGS.difficulty.medium.maxBomb + 1}+: BOSS (+
+              {GAME_SETTINGS.difficulty.boss.bonusSeconds}s)
+            </p>
+          </div>
+
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={startCountdown}
+              className="inline-flex items-center gap-2.5 rounded-xl bg-amber-400 px-7 py-4 text-base font-extrabold text-zinc-950 shadow-[0_0_25px_rgba(251,191,36,0.3)] transition hover:bg-amber-300"
+            >
+              <Play className="size-5 fill-current" />
+              Press SPACE or ENTER to Defuse
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* COUNTDOWN SCREEN */}
+      {phase === 'COUNTDOWN' && (
+        <section className="flex min-h-[340px] flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/70 p-8 text-center shadow-2xl">
+          <p className="font-mono text-xs uppercase tracking-[0.3em] text-zinc-400">
+            GET READY — HANDS ON KEYBOARD
+          </p>
+          <div
+            key={String(countdownStep)}
+            className={`mt-4 font-mono text-8xl sm:text-9xl font-black tracking-tight select-none ${
+              countdownStep === 'GO'
+                ? 'text-emerald-400 drop-shadow-[0_0_30px_rgba(16,185,129,0.75)]'
+                : 'text-amber-400 drop-shadow-[0_0_24px_rgba(251,191,36,0.65)]'
+            }`}
+          >
+            {countdownStep === 'GO' ? 'GO!' : countdownStep}
+          </div>
+        </section>
+      )}
+
+      {/* PLAYING SCREEN */}
+      {phase === 'PLAYING' && (
+        <div className="space-y-5">
+          <BombVisual
+            timeLeft={timeLeft}
+            maxSeconds={INITIAL_BOMB_SECONDS}
+            bombNumber={currentBombNumber}
+            tier={currentDifficulty.tier}
+            bonusSeconds={currentDifficulty.bonus}
+            isDanger={isDanger}
+            isExploded={isExploded}
+            defuseStamp={defuseStamp}
+          />
+
+          <TypingDisplay
+            phrase={currentPhrase}
+            lang={player.lang}
+            active={!isExploded}
+            onKeystroke={handleKeystroke}
+            onComplete={handlePhraseComplete}
+          />
+        </div>
+      )}
+
+      {/* RESULT SCREEN */}
+      {phase === 'RESULT' && runResult && (
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-6 sm:p-8 shadow-2xl space-y-6">
+          <div className="text-center space-y-2">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-red-500/40 bg-red-500/10 text-red-400">
+              <Trophy className="size-7" />
+            </div>
+            <p className="font-mono text-xs uppercase tracking-[0.25em] text-red-400">
+              TIME&apos;S UP — BOOM!
+            </p>
+            <h2 className="text-2xl font-bold text-zinc-50">Run Complete</h2>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 text-center">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+                Bombs Defused
+              </p>
+              <p className="mt-1 font-mono text-3xl sm:text-4xl font-black text-amber-400">
+                {runResult.bombsDefused}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 text-center">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">WPM</p>
+              <p className="mt-1 font-mono text-3xl sm:text-4xl font-black text-zinc-100">
+                {runResult.wpm.toFixed(1)}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 text-center">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+                Accuracy
+              </p>
+              <p className="mt-1 font-mono text-3xl sm:text-4xl font-black text-emerald-400">
+                {runResult.accuracy.toFixed(1)}%
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-center">
+            {submissionStatus === 'submitting' && (
+              <span className="font-mono text-xs text-zinc-400">Submitting score...</span>
+            )}
+            {submissionStatus === 'saved' && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono text-xs text-emerald-300">
+                <CheckCircle2 className="size-3.5" />
+                Score saved to leaderboard
+              </span>
+            )}
+            {submissionStatus === 'offline' && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-mono text-xs text-amber-300">
+                <CloudOff className="size-3.5" />
+                Offline — score saved locally
+              </span>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 pt-2">
+            <button
+              type="button"
+              onClick={startCountdown}
+              className="flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3.5 text-sm font-extrabold text-zinc-950 transition hover:bg-amber-300"
+            >
+              <RotateCcw className="size-4" />
+              Play Again (SPACE)
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-5 py-3.5 text-sm font-semibold text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-900"
+            >
+              <LogOut className="size-4" />
+              Logout / Next Player
+            </button>
           </div>
         </section>
       )}

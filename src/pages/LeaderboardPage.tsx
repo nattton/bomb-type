@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, Trophy, Users } from 'lucide-react';
 import { useState } from 'react';
+import { GAME_SETTINGS } from '../config/gameSettings';
 import { fetchLeaderboard } from '../lib/api';
 import type { LeaderboardLangFilter } from '../shared/schemas';
 
@@ -16,7 +17,7 @@ export function LeaderboardPage() {
   const leaderboardQuery = useQuery({
     queryKey: ['leaderboard', lang],
     queryFn: () => fetchLeaderboard(lang),
-    refetchInterval: 5000,
+    refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
   });
 
   const entries = leaderboardQuery.data?.entries ?? [];

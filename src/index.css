@@ -20,3 +20,109 @@
       ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
   }
 }
+
+@keyframes typing-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.animate-typing-shake {
+  animation: typing-shake 260ms ease-in-out;
+}
+
+@keyframes danger-vignette {
+  0%,
+  100% {
+    box-shadow: inset 0 0 90px 18px rgba(239, 68, 68, 0.22);
+  }
+  50% {
+    box-shadow: inset 0 0 150px 42px rgba(239, 68, 68, 0.55);
+  }
+}
+
+.animate-danger-vignette {
+  animation: danger-vignette 650ms ease-in-out infinite;
+}
+
+@keyframes defused-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.45) rotate(-8deg);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-3deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1) rotate(-2deg);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(1) rotate(-2deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.92) translateY(-10px) rotate(-2deg);
+  }
+}
+
+.animate-defused-stamp {
+  animation: defused-stamp 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes explosion-shake {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  12% {
+    transform: translate(-12px, -8px) rotate(-1.2deg);
+  }
+  25% {
+    transform: translate(12px, 8px) rotate(1.2deg);
+  }
+  38% {
+    transform: translate(-10px, 6px) rotate(-0.9deg);
+  }
+  52% {
+    transform: translate(10px, -6px) rotate(0.9deg);
+  }
+  68% {
+    transform: translate(-6px, 4px) rotate(-0.4deg);
+  }
+  84% {
+    transform: translate(4px, -3px) rotate(0.3deg);
+  }
+}
+
+.animate-explosion-shake {
+  animation: explosion-shake 550ms ease-out;
+}
+
+@keyframes explosion-flash {
+  0% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-explosion-flash {
+  animation: explosion-flash 550ms ease-out forwards;
+}

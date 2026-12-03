@@ -13,7 +13,7 @@ export function RootLayout() {
             <Bomb className="size-5 text-red-500" />
             <span>BOMB TYPE</span>
             <span className="hidden rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 sm:inline">
-              PROGRAMMER EDITION
+              OFFICE EDITION
             </span>
           </Link>
 
