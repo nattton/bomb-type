@@ -1,0 +1,71 @@
+import type {
+  CreatePhraseInput,
+  LeaderboardEntry,
+  LeaderboardLangFilter,
+  LeaderboardResponse,
+  Phrase,
+  ScoreSubmission,
+} from '../shared/schemas';
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...init?.headers,
+    },
+    ...init,
+  });
+
+  const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+
+  if (!response.ok) {
+    throw new Error(data?.error ?? `Request failed with status ${response.status}`);
+  }
+
+  return data as T;
+}
+
+export function fetchLeaderboard(lang: LeaderboardLangFilter = 'all') {
+  const params = new URLSearchParams({ lang });
+  return requestJson<LeaderboardResponse>(`/api/leaderboard?${params.toString()}`);
+}
+
+export function submitScore(payload: ScoreSubmission) {
+  return requestJson<{ entry: LeaderboardEntry }>('/api/leaderboard', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteLeaderboardEntry(id: number) {
+  return requestJson<{ deleted: boolean; id: number }>(`/api/leaderboard/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export function clearLeaderboard() {
+  return requestJson<{ deleted: boolean; count: number }>('/api/leaderboard', {
+    method: 'DELETE',
+  });
+}
+
+export function fetchPhrases(filters?: { lang?: LeaderboardLangFilter; tier?: number }) {
+  const params = new URLSearchParams();
+  if (filters?.lang) params.set('lang', filters.lang);
+  if (filters?.tier !== undefined) params.set('tier', String(filters.tier));
+  const query = params.toString();
+  return requestJson<{ phrases: Phrase[] }>(query ? `/api/phrases?${query}` : '/api/phrases');
+}
+
+export function createPhrase(payload: CreatePhraseInput) {
+  return requestJson<{ phrase: Phrase }>('/api/phrases', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePhrase(id: number) {
+  return requestJson<{ deleted: boolean; id: number }>(`/api/phrases/${id}`, {
+    method: 'DELETE',
+  });
+}
