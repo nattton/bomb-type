@@ -1,6 +1,5 @@
 import { Bomb, Play } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { SQUAD_PRESETS } from '../config/gameSettings';
 import { playerInfoSchema, type Lang } from '../shared/schemas';
 
 interface QuickLoginCardProps {
@@ -55,40 +54,18 @@ export function QuickLoginCard({ onLogin }: QuickLoginCardProps) {
             />
           </label>
 
-          <div className="space-y-2">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                Squad / Role
-              </span>
-              <input
-                type="text"
-                value={squad}
-                onChange={(e) => setSquad(e.target.value)}
-                placeholder="Select below or type your squad"
-                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none"
-              />
-            </label>
-
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Squad presets">
-              {SQUAD_PRESETS.map((preset) => {
-                const selected = squad.trim().toLowerCase() === preset.toLowerCase();
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setSquad(preset)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                      selected
-                        ? 'border-amber-400 bg-amber-400/20 text-amber-300'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                    }`}
-                  >
-                    {preset}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Squad
+            </span>
+            <input
+              type="text"
+              value={squad}
+              onChange={(e) => setSquad(e.target.value)}
+              placeholder="Your squad name"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none"
+            />
+          </label>
 
           <fieldset className="space-y-1.5">
             <legend className="text-xs font-medium uppercase tracking-wider text-zinc-400">
