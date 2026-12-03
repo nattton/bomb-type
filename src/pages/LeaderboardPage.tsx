@@ -258,17 +258,25 @@ export function LeaderboardPage() {
         ? mainQuery.data?.entries[0]
         : undefined;
 
+  const thLoaded =
+    lang === 'all' ? thSplitQuery.isSuccess : lang === 'th' ? mainQuery.isSuccess : false;
+  const enLoaded =
+    lang === 'all' ? enSplitQuery.isSuccess : lang === 'en' ? mainQuery.isSuccess : false;
+
   useEffect(() => {
-    const checkTrack = (track: Lang, topEntry: LeaderboardEntry | undefined) => {
-      if (!topEntry) return;
+    const checkTrack = (track: Lang, loaded: boolean, topEntry: LeaderboardEntry | undefined) => {
+      if (!loaded) return;
       const previousId = prevLeadersRef.current[track];
+      const currentId = topEntry?.id ?? null;
+
       if (previousId === undefined) {
-        prevLeadersRef.current[track] = topEntry.id;
+        prevLeadersRef.current[track] = currentId;
         return;
       }
-      if (previousId !== topEntry.id) {
-        prevLeadersRef.current[track] = topEntry.id;
-        setCelebration({ key: Date.now(), lang: track, entry: topEntry });
+
+      if (currentId !== null && previousId !== currentId) {
+        prevLeadersRef.current[track] = currentId;
+        setCelebration({ key: Date.now(), lang: track, entry: topEntry! });
         if (fanfareEnabled) {
           soundManager.playNewLeaderFanfare();
         }
@@ -278,12 +286,14 @@ export function LeaderboardPage() {
         celebrationTimerRef.current = window.setTimeout(() => {
           setCelebration(null);
         }, 6500);
+      } else if (currentId === null) {
+        prevLeadersRef.current[track] = null;
       }
     };
 
-    checkTrack('th', thTopEntry);
-    checkTrack('en', enTopEntry);
-  }, [thTopEntry, enTopEntry, fanfareEnabled]);
+    checkTrack('th', thLoaded, thTopEntry);
+    checkTrack('en', enLoaded, enTopEntry);
+  }, [thLoaded, enLoaded, thTopEntry, enTopEntry, fanfareEnabled]);
 
   useEffect(() => {
     return () => {
@@ -369,7 +379,10 @@ export function LeaderboardPage() {
 
           <button
             type="button"
-            onClick={() => setBestOnly((prev) => !prev)}
+            onClick={() => {
+              prevLeadersRef.current = { th: undefined, en: undefined };
+              setBestOnly((prev) => !prev);
+            }}
             className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
               bestOnly
                 ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
