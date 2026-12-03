@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, ShieldAlert, Trash2 } from 'lucide-react';
+import { CloudUpload, Download, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { DEFAULT_PHRASES, numericTierToPhraseTier } from '../data/defaultPhrases';
 import {
   clearLeaderboard,
   createPhrase,
@@ -8,19 +9,85 @@ import {
   deletePhrase,
   fetchLeaderboard,
   fetchPhrases,
+  submitScore,
 } from '../lib/api';
-import { createPhraseSchema, type Lang } from '../shared/schemas';
+import { getOfflineScores, setOfflineScores } from '../lib/offlineCache';
+import {
+  createPhraseSchema,
+  type Lang,
+  type LeaderboardEntry,
+  type LeaderboardLangFilter,
+} from '../shared/schemas';
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+function exportLeaderboardCsv(entries: LeaderboardEntry[]): void {
+  const headers = [
+    'Rank',
+    'Name',
+    'Squad',
+    'Language',
+    'Bombs Defused',
+    'WPM',
+    'Accuracy (%)',
+    'Created At',
+  ];
+
+  const rows = entries.map((entry, idx) => [
+    idx + 1,
+    entry.name,
+    entry.squad,
+    entry.lang.toUpperCase(),
+    entry.bombs_defused,
+    entry.wpm.toFixed(1),
+    entry.accuracy.toFixed(1),
+    entry.created_at,
+  ]);
+
+  const csvBody = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+
+  // Prepend UTF-8 BOM (\uFEFF) so Thai characters render properly in Excel
+  const blob = new Blob([`\uFEFF${csvBody}`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const timestamp = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `bomb-type-leaderboard-${timestamp}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+const BUILTIN_TH_COUNT =
+  DEFAULT_PHRASES.th.EASY.length +
+  DEFAULT_PHRASES.th.MEDIUM.length +
+  DEFAULT_PHRASES.th.BOSS.length;
+
+const BUILTIN_EN_COUNT =
+  DEFAULT_PHRASES.en.EASY.length +
+  DEFAULT_PHRASES.en.MEDIUM.length +
+  DEFAULT_PHRASES.en.BOSS.length;
 
 export function AdminPage() {
   const queryClient = useQueryClient();
-  const [lang, setLang] = useState<Lang>('en');
+  const [phraseFilter, setPhraseFilter] = useState<LeaderboardLangFilter>('all');
+  const [lang, setLang] = useState<Lang>('th');
   const [tier, setTier] = useState<number>(1);
   const [text, setText] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [offlineCount, setOfflineCount] = useState(() => getOfflineScores().length);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   const phrasesQuery = useQuery({
-    queryKey: ['phrases', 'all'],
-    queryFn: () => fetchPhrases(),
+    queryKey: ['phrases', phraseFilter],
+    queryFn: () => fetchPhrases(phraseFilter === 'all' ? undefined : { lang: phraseFilter }),
   });
 
   const leaderboardQuery = useQuery({
@@ -61,6 +128,42 @@ export function AdminPage() {
     },
   });
 
+  const syncOfflineMutation = useMutation({
+    mutationFn: async () => {
+      const queued = getOfflineScores();
+      const remaining = [];
+      let synced = 0;
+
+      for (const item of queued) {
+        try {
+          await submitScore({
+            name: item.name,
+            squad: item.squad,
+            lang: item.lang,
+            bombs_defused: item.bombs_defused,
+            wpm: item.wpm,
+            accuracy: item.accuracy,
+          });
+          synced += 1;
+        } catch {
+          remaining.push(item);
+        }
+      }
+
+      setOfflineScores(remaining);
+      return { synced, remaining: remaining.length };
+    },
+    onSuccess: ({ synced, remaining }) => {
+      setOfflineCount(remaining);
+      setSyncMessage(
+        remaining === 0
+          ? `Synced ${synced} offline score(s) to D1.`
+          : `Synced ${synced} score(s); ${remaining} still pending.`,
+      );
+      queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
+    },
+  });
+
   function handleAddPhrase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const parsed = createPhraseSchema.safeParse({ lang, tier, text });
@@ -77,18 +180,74 @@ export function AdminPage() {
     }
   }
 
+  const entries = leaderboardQuery.data?.entries ?? [];
+  const phrases = phrasesQuery.data?.phrases ?? [];
+
   return (
     <div className="space-y-8">
-      <div>
-        <p className="font-mono text-xs uppercase tracking-widest text-red-400">Staff Panel</p>
-        <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-zinc-50">
-          <ShieldAlert className="size-6 text-red-400" />
-          Admin Control
-        </h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-widest text-red-400">Staff Panel</p>
+          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-zinc-50">
+            <ShieldAlert className="size-6 text-red-400" />
+            Admin Control
+          </h1>
+        </div>
+
+        <div className="font-mono text-xs text-zinc-500">
+          Built-in fallback bank: {BUILTIN_TH_COUNT} TH · {BUILTIN_EN_COUNT} EN
+        </div>
       </div>
 
-      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
-        <h2 className="text-base font-semibold text-zinc-100">Phrase Bank</h2>
+      {/* Offline Score Sync Banner */}
+      {(offlineCount > 0 || syncMessage) && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <div className="text-amber-200">
+            {offlineCount > 0
+              ? `${offlineCount} offline score(s) cached on this device waiting to sync to D1.`
+              : syncMessage}
+          </div>
+          {offlineCount > 0 && (
+            <button
+              type="button"
+              onClick={() => syncOfflineMutation.mutate()}
+              disabled={syncOfflineMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50"
+            >
+              <CloudUpload className="size-3.5" />
+              {syncOfflineMutation.isPending ? 'Syncing...' : 'Sync Offline Scores'}
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* Phrase Manager */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-zinc-100">Custom Phrase Manager (D1)</h2>
+            <p className="text-xs text-zinc-400">
+              Custom phrases are merged with the built-in phrase bank during gameplay.
+            </p>
+          </div>
+
+          <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
+            {(['all', 'th', 'en'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => setPhraseFilter(option)}
+                className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold transition ${
+                  phraseFilter === option
+                    ? 'bg-amber-400 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {option === 'all' ? 'All' : option === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <form onSubmit={handleAddPhrase} className="grid gap-3 sm:grid-cols-12">
           <select
@@ -97,33 +256,33 @@ export function AdminPage() {
             onChange={(e) => setLang(e.target.value as Lang)}
             className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 sm:col-span-2"
           >
-            <option value="en">EN</option>
-            <option value="th">TH</option>
+            <option value="th">🇹🇭 TH</option>
+            <option value="en">🇺🇸 EN</option>
           </select>
 
           <select
             aria-label="Phrase tier"
             value={tier}
             onChange={(e) => setTier(Number(e.target.value))}
-            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 sm:col-span-2"
+            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 sm:col-span-3"
           >
-            <option value={1}>Tier 1</option>
-            <option value={2}>Tier 2</option>
-            <option value={3}>Tier 3</option>
+            <option value={1}>Tier 1 — EASY</option>
+            <option value={2}>Tier 2 — MEDIUM</option>
+            <option value={3}>Tier 3 — BOSS</option>
           </select>
 
           <input
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Enter typing phrase or code snippet..."
-            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none sm:col-span-6"
+            placeholder="Add a custom Thai or English phrase..."
+            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none sm:col-span-5"
           />
 
           <button
             type="submit"
             disabled={addPhraseMutation.isPending}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50 sm:col-span-2"
+            className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-2 text-sm font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50 sm:col-span-2"
           >
             <Plus className="size-4" />
             Add
@@ -132,30 +291,37 @@ export function AdminPage() {
 
         {formError && <p className="text-sm text-red-400">{formError}</p>}
 
-        <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800 bg-zinc-950/60">
+        <div className="divide-y divide-zinc-800/70 rounded-xl border border-zinc-800 bg-zinc-950/60">
           {phrasesQuery.isLoading ? (
             <p className="p-4 text-center font-mono text-sm text-zinc-500">Loading phrases...</p>
-          ) : (phrasesQuery.data?.phrases.length ?? 0) === 0 ? (
-            <p className="p-4 text-center font-mono text-sm text-zinc-500">No phrases yet.</p>
+          ) : phrasesQuery.isError ? (
+            <p className="p-4 text-center font-mono text-sm text-amber-400">
+              D1 offline — gameplay will automatically fall back to built-in phrases.
+            </p>
+          ) : phrases.length === 0 ? (
+            <p className="p-4 text-center font-mono text-sm text-zinc-500">
+              No custom phrases in D1 yet. Built-in phrases remain active.
+            </p>
           ) : (
-            phrasesQuery.data?.phrases.map((phrase) => (
+            phrases.map((phrase) => (
               <div
                 key={phrase.id}
                 className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-xs uppercase text-zinc-300">
-                    {phrase.lang}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-xs font-semibold text-zinc-200">
+                    {phrase.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
                   </span>
-                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-amber-300">
-                    T{phrase.tier}
+                  <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-xs font-semibold text-amber-300">
+                    {numericTierToPhraseTier(phrase.tier)}
                   </span>
-                  <span className="truncate font-mono text-zinc-200">{phrase.text}</span>
+                  <span className="truncate text-zinc-200">{phrase.text}</span>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => removePhraseMutation.mutate(phrase.id)}
+                  disabled={removePhraseMutation.isPending}
                   className="rounded p-1.5 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-400"
                   aria-label={`Delete phrase ${phrase.id}`}
                 >
@@ -167,38 +333,66 @@ export function AdminPage() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="text-base font-semibold text-zinc-100">Leaderboard Entries</h2>
-          <button
-            type="button"
-            onClick={handleClearLeaderboard}
-            disabled={clearLeaderboardMutation.isPending}
-            className="flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
-          >
-            <Trash2 className="size-3.5" />
-            Reset All Scores
-          </button>
+      {/* Leaderboard Manager */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-zinc-100">Leaderboard Manager</h2>
+            <p className="text-xs text-zinc-400">
+              {entries.length} score{entries.length === 1 ? '' : 's'} currently displayed
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => exportLeaderboardCsv(entries)}
+              disabled={entries.length === 0}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-40"
+            >
+              <Download className="size-3.5" />
+              Export CSV (Excel UTF-8)
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClearLeaderboard}
+              disabled={clearLeaderboardMutation.isPending || entries.length === 0}
+              className="flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-40"
+            >
+              <Trash2 className="size-3.5" />
+              Clear All Scores
+            </button>
+          </div>
         </div>
 
-        <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800 bg-zinc-950/60">
+        <div className="divide-y divide-zinc-800/70 rounded-xl border border-zinc-800 bg-zinc-950/60">
           {leaderboardQuery.isLoading ? (
             <p className="p-4 text-center font-mono text-sm text-zinc-500">
               Loading leaderboard...
             </p>
-          ) : (leaderboardQuery.data?.entries.length ?? 0) === 0 ? (
+          ) : leaderboardQuery.isError ? (
+            <p className="p-4 text-center font-mono text-sm text-red-400">
+              Failed to load leaderboard from API.
+            </p>
+          ) : entries.length === 0 ? (
             <p className="p-4 text-center font-mono text-sm text-zinc-500">Leaderboard is empty.</p>
           ) : (
-            leaderboardQuery.data?.entries.map((entry) => (
+            entries.map((entry, idx) => (
               <div
                 key={entry.id}
                 className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm"
               >
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-medium text-zinc-100">{entry.name}</span>
-                  <span className="text-zinc-400">({entry.squad})</span>
-                  <span className="font-mono text-xs uppercase text-zinc-500">{entry.lang}</span>
-                  <span className="font-mono text-xs text-amber-400">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="w-6 font-mono text-xs text-zinc-500">#{idx + 1}</span>
+                  <span className="font-semibold text-zinc-100">{entry.name}</span>
+                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300">
+                    {entry.squad}
+                  </span>
+                  <span className="font-mono text-xs text-zinc-400">
+                    {entry.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-amber-400">
                     {entry.bombs_defused} bombs
                   </span>
                   <span className="font-mono text-xs text-zinc-400">
@@ -209,6 +403,7 @@ export function AdminPage() {
                 <button
                   type="button"
                   onClick={() => removeEntryMutation.mutate(entry.id)}
+                  disabled={removeEntryMutation.isPending}
                   className="rounded p-1.5 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-400"
                   aria-label={`Delete leaderboard entry ${entry.id}`}
                 >

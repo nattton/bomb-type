@@ -132,7 +132,71 @@ api.post('/leaderboard', async (c) => {
     return c.json({ error: 'Failed to save leaderboard entry' }, 500);
   }
 
-  return c.json({ entry: inserted }, 201);
+  const [overallAhead, totalRow, langAhead, langTotalRow] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS count
+       FROM leaderboard
+       WHERE bombs_defused > ?
+          OR (bombs_defused = ? AND wpm > ?)
+          OR (bombs_defused = ? AND wpm = ? AND accuracy > ?)
+          OR (bombs_defused = ? AND wpm = ? AND accuracy = ? AND id < ?)`,
+    )
+      .bind(
+        inserted.bombs_defused,
+        inserted.bombs_defused,
+        inserted.wpm,
+        inserted.bombs_defused,
+        inserted.wpm,
+        inserted.accuracy,
+        inserted.bombs_defused,
+        inserted.wpm,
+        inserted.accuracy,
+        inserted.id,
+      )
+      .first<{ count: number }>(),
+    c.env.DB.prepare('SELECT COUNT(*) AS count FROM leaderboard').first<{ count: number }>(),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS count
+       FROM leaderboard
+       WHERE lang = ?
+         AND (
+           bombs_defused > ?
+           OR (bombs_defused = ? AND wpm > ?)
+           OR (bombs_defused = ? AND wpm = ? AND accuracy > ?)
+           OR (bombs_defused = ? AND wpm = ? AND accuracy = ? AND id < ?)
+         )`,
+    )
+      .bind(
+        inserted.lang,
+        inserted.bombs_defused,
+        inserted.bombs_defused,
+        inserted.wpm,
+        inserted.bombs_defused,
+        inserted.wpm,
+        inserted.accuracy,
+        inserted.bombs_defused,
+        inserted.wpm,
+        inserted.accuracy,
+        inserted.id,
+      )
+      .first<{ count: number }>(),
+    c.env.DB.prepare('SELECT COUNT(*) AS count FROM leaderboard WHERE lang = ?')
+      .bind(inserted.lang)
+      .first<{ count: number }>(),
+  ]);
+
+  return c.json(
+    {
+      entry: inserted,
+      rank: {
+        overall: (overallAhead?.count ?? 0) + 1,
+        total: totalRow?.count ?? 1,
+        lang: (langAhead?.count ?? 0) + 1,
+        lang_total: langTotalRow?.count ?? 1,
+      },
+    },
+    201,
+  );
 });
 
 api.delete('/leaderboard/:id', async (c) => {

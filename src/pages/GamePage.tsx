@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   Bomb,
   CheckCircle2,
   CloudOff,
+  Crown,
   Keyboard,
   LogOut,
+  Medal,
   Play,
   RotateCcw,
   Trophy,
@@ -19,8 +22,9 @@ import { GAME_SETTINGS, getDifficultyForBomb } from '../config/gameSettings';
 import { DEFAULT_PHRASES, numericTierToPhraseTier, type PhraseTier } from '../data/defaultPhrases';
 import { soundManager } from '../engine/SoundManager';
 import { useBombTimer } from '../hooks/useBombTimer';
-import { fetchPhrases, submitScore } from '../lib/api';
-import type { Lang, ScoreSubmission } from '../shared/schemas';
+import { fetchLeaderboard, fetchPhrases, submitScore, type ScoreRank } from '../lib/api';
+import { saveOfflineScore } from '../lib/offlineCache';
+import type { Lang } from '../shared/schemas';
 import { usePlayerStore } from '../store/usePlayerStore';
 
 type GamePhase = 'IDLE' | 'COUNTDOWN' | 'PLAYING' | 'RESULT';
@@ -33,18 +37,6 @@ interface RunResult {
 }
 
 const INITIAL_BOMB_SECONDS = GAME_SETTINGS.timer.initialSeconds;
-const OFFLINE_SCORES_KEY = 'bomb-type-offline-scores';
-
-function saveScoreOffline(payload: ScoreSubmission): void {
-  try {
-    const raw = window.localStorage.getItem(OFFLINE_SCORES_KEY);
-    const existing: Array<ScoreSubmission & { saved_at: string }> = raw ? JSON.parse(raw) : [];
-    existing.push({ ...payload, saved_at: new Date().toISOString() });
-    window.localStorage.setItem(OFFLINE_SCORES_KEY, JSON.stringify(existing));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
 
 export function GamePage() {
   const queryClient = useQueryClient();
@@ -58,6 +50,8 @@ export function GamePage() {
   const [isMuted, setIsMuted] = useState(() => soundManager.isMuted());
   const [explosionShakeKey, setExplosionShakeKey] = useState(0);
   const [runResult, setRunResult] = useState<RunResult | null>(null);
+  const [submittedEntryId, setSubmittedEntryId] = useState<number | null>(null);
+  const [submittedRank, setSubmittedRank] = useState<ScoreRank | null>(null);
   const [submissionStatus, setSubmissionStatus] = useState<
     'idle' | 'submitting' | 'saved' | 'offline'
   >('idle');
@@ -78,6 +72,12 @@ export function GamePage() {
     queryKey: ['phrases', activeLang],
     queryFn: () => fetchPhrases({ lang: activeLang }),
     enabled: player !== null,
+  });
+
+  const resultLeaderboardQuery = useQuery({
+    queryKey: ['leaderboard', activeLang, 'result', submittedEntryId],
+    queryFn: () => fetchLeaderboard(activeLang),
+    enabled: phase === 'RESULT' && submissionStatus === 'saved',
   });
 
   const customPhrasesByTier = useMemo(() => {
@@ -109,12 +109,16 @@ export function GamePage() {
 
   const submitScoreMutation = useMutation({
     mutationFn: submitScore,
-    onSuccess: () => {
+    onSuccess: (data) => {
+      setSubmittedEntryId(data.entry.id);
+      setSubmittedRank(data.rank ?? null);
       setSubmissionStatus('saved');
       queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
     },
     onError: (_err, payload) => {
-      saveScoreOffline(payload);
+      saveOfflineScore(payload);
+      setSubmittedEntryId(null);
+      setSubmittedRank(null);
       setSubmissionStatus('offline');
     },
   });
@@ -191,6 +195,8 @@ export function GamePage() {
     setBombsDefused(0);
     setDefuseStamp(null);
     setRunResult(null);
+    setSubmittedEntryId(null);
+    setSubmittedRank(null);
     setSubmissionStatus('idle');
     resetTimer(INITIAL_BOMB_SECONDS);
 
@@ -315,6 +321,8 @@ export function GamePage() {
     setPhase('IDLE');
     setBombsDefused(0);
     setRunResult(null);
+    setSubmittedEntryId(null);
+    setSubmittedRank(null);
     setSubmissionStatus('idle');
     logout();
   }, [logout, stopTimer]);
@@ -528,11 +536,37 @@ export function GamePage() {
             </div>
           </div>
 
-          <div className="flex justify-center">
+          <div className="flex flex-col items-center gap-3">
             {submissionStatus === 'submitting' && (
-              <span className="font-mono text-xs text-zinc-400">Submitting score...</span>
+              <span className="font-mono text-xs text-zinc-400">
+                Submitting score &amp; calculating rank...
+              </span>
             )}
-            {submissionStatus === 'saved' && (
+            {submissionStatus === 'saved' && submittedRank && (
+              <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-5 py-3">
+                <div className="flex items-center gap-2 font-mono text-base sm:text-lg font-black text-amber-300">
+                  {submittedRank.lang === 1 ? (
+                    <Crown className="size-5 text-amber-300" />
+                  ) : submittedRank.lang <= 3 ? (
+                    <Medal className="size-5 text-amber-300" />
+                  ) : (
+                    <Trophy className="size-5 text-amber-400" />
+                  )}
+                  <span>
+                    Rank #{submittedRank.lang}
+                    <span className="text-xs font-semibold text-amber-200/75">
+                      {' '}
+                      / {submittedRank.lang_total} ({player.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'})
+                    </span>
+                  </span>
+                </div>
+                <span className="hidden text-zinc-600 sm:inline">|</span>
+                <span className="font-mono text-xs font-semibold text-zinc-300">
+                  Overall #{submittedRank.overall} / {submittedRank.total}
+                </span>
+              </div>
+            )}
+            {submissionStatus === 'saved' && !submittedRank && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono text-xs text-emerald-300">
                 <CheckCircle2 className="size-3.5" />
                 Score saved to leaderboard
@@ -545,6 +579,68 @@ export function GamePage() {
               </span>
             )}
           </div>
+
+          {submissionStatus === 'saved' &&
+            (resultLeaderboardQuery.data?.entries.length ?? 0) > 0 && (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-400">
+                    Top 5 · {player.lang === 'th' ? '🇹🇭 Thai' : '🇺🇸 English'}
+                  </p>
+                  <Link
+                    to="/leaderboard"
+                    className="font-mono text-xs font-semibold text-amber-400 hover:text-amber-300"
+                  >
+                    Full Leaderboard →
+                  </Link>
+                </div>
+
+                <div className="space-y-1.5">
+                  {resultLeaderboardQuery.data!.entries.slice(0, 5).map((entry, idx) => {
+                    const isCurrentRun = entry.id === submittedEntryId;
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${
+                          isCurrentRun
+                            ? 'border-amber-400/60 bg-amber-400/15 text-amber-100'
+                            : 'border-zinc-800/70 bg-zinc-900/50 text-zinc-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-6 font-mono text-xs font-black ${
+                              idx === 0
+                                ? 'text-amber-300'
+                                : idx === 1
+                                  ? 'text-zinc-200'
+                                  : idx === 2
+                                    ? 'text-orange-300'
+                                    : 'text-zinc-500'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </span>
+                          <span className="truncate font-semibold">{entry.name}</span>
+                          <span className="truncate text-xs text-zinc-400">({entry.squad})</span>
+                          {isCurrentRun && (
+                            <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-black text-zinc-950">
+                              YOU
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 font-mono text-xs">
+                          <span className="font-bold text-amber-400">
+                            {entry.bombs_defused} bombs
+                          </span>
+                          <span className="text-zinc-400">{entry.wpm.toFixed(1)} WPM</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
           <div className="grid gap-3 sm:grid-cols-2 pt-2">
             <button

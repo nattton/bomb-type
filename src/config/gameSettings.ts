@@ -41,7 +41,7 @@ export const GAME_SETTINGS = {
   },
   leaderboard: {
     /** Auto-refresh interval in milliseconds on /leaderboard */
-    pollIntervalMs: 5000,
+    pollIntervalMs: 3000,
   },
 } as const;
 

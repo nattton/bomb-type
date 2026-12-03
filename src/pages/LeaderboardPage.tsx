@@ -1,50 +1,118 @@
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Trophy, Users } from 'lucide-react';
+import { Bomb, CloudOff, Crown, Flame, Medal, RefreshCw, Trophy, Users } from 'lucide-react';
 import { useState } from 'react';
 import { GAME_SETTINGS } from '../config/gameSettings';
 import { fetchLeaderboard } from '../lib/api';
-import type { LeaderboardLangFilter } from '../shared/schemas';
+import { loadLeaderboardCache, saveLeaderboardCache } from '../lib/offlineCache';
+import type { LeaderboardLangFilter, LeaderboardResponse } from '../shared/schemas';
 
 const LANG_FILTERS: Array<{ value: LeaderboardLangFilter; label: string }> = [
   { value: 'all', label: 'All' },
-  { value: 'en', label: 'EN' },
-  { value: 'th', label: 'TH' },
+  { value: 'th', label: '🇹🇭 Thai' },
+  { value: 'en', label: '🇺🇸 English' },
 ];
+
+function RankBadge({ rank }: { rank: number }) {
+  if (rank === 1) {
+    return (
+      <span className="inline-flex size-9 items-center justify-center rounded-xl border border-amber-400/60 bg-amber-400/20 font-mono text-sm font-black text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+        <Crown className="size-4 text-amber-300" />
+      </span>
+    );
+  }
+  if (rank === 2) {
+    return (
+      <span className="inline-flex size-9 items-center justify-center rounded-xl border border-zinc-300/50 bg-zinc-200/15 font-mono text-sm font-black text-zinc-200">
+        <Medal className="size-4 text-zinc-200" />
+      </span>
+    );
+  }
+  if (rank === 3) {
+    return (
+      <span className="inline-flex size-9 items-center justify-center rounded-xl border border-orange-400/50 bg-orange-500/15 font-mono text-sm font-black text-orange-300">
+        <Medal className="size-4 text-orange-300" />
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex size-9 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 font-mono text-sm font-bold text-zinc-400">
+      {rank}
+    </span>
+  );
+}
 
 export function LeaderboardPage() {
   const [lang, setLang] = useState<LeaderboardLangFilter>('all');
+  const [usingOfflineCache, setUsingOfflineCache] = useState(false);
 
-  const leaderboardQuery = useQuery({
+  const leaderboardQuery = useQuery<LeaderboardResponse>({
     queryKey: ['leaderboard', lang],
-    queryFn: () => fetchLeaderboard(lang),
+    queryFn: async () => {
+      try {
+        const data = await fetchLeaderboard(lang);
+        saveLeaderboardCache(lang, data);
+        setUsingOfflineCache(false);
+        return data;
+      } catch (err) {
+        const cached = loadLeaderboardCache(lang);
+        if (cached) {
+          setUsingOfflineCache(true);
+          return cached;
+        }
+        throw err;
+      }
+    },
     refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
+    placeholderData: (previous) => previous,
   });
 
-  const entries = leaderboardQuery.data?.entries ?? [];
+  const topPlayers = (leaderboardQuery.data?.entries ?? []).slice(0, 10);
   const topSquads = leaderboardQuery.data?.top_squads ?? [];
+  const leadingSquadBombs = topSquads[0]?.total_bombs_defused || 1;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Header Bar optimized for Tablet / TV */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-6 py-5">
         <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-amber-400">
-            Live Tablet Display
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-zinc-50">
-            Leaderboard &amp; Top Squads
+          <div className="flex items-center gap-2.5">
+            <span className="relative flex size-2.5">
+              <span
+                className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                  usingOfflineCache ? 'bg-amber-400' : 'animate-ping bg-emerald-400'
+                }`}
+              />
+              <span
+                className={`relative inline-flex size-2.5 rounded-full ${
+                  usingOfflineCache ? 'bg-amber-400' : 'bg-emerald-400'
+                }`}
+              />
+            </span>
+            <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-amber-400">
+              {usingOfflineCache ? 'OFFLINE CACHE · RECONNECTING' : 'LIVE DISPLAY · AUTO 3S'}
+            </p>
+          </div>
+          <h1 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight text-zinc-50">
+            BOMB TYPE Leaderboard
           </h1>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex rounded-lg border border-zinc-800 bg-zinc-900 p-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            role="tablist"
+            aria-label="Filter leaderboard by language"
+            className="flex rounded-xl border border-zinc-800 bg-zinc-950 p-1"
+          >
             {LANG_FILTERS.map((filter) => (
               <button
                 key={filter.value}
                 type="button"
+                role="tab"
+                aria-selected={lang === filter.value}
                 onClick={() => setLang(filter.value)}
-                className={`rounded-md px-3 py-1 font-mono text-xs font-semibold transition ${
+                className={`rounded-lg px-4 py-2 text-sm font-bold transition ${
                   lang === filter.value
-                    ? 'bg-amber-400 text-zinc-950'
+                    ? 'bg-amber-400 text-zinc-950 shadow'
                     : 'text-zinc-400 hover:text-zinc-100'
                 }`}
               >
@@ -56,110 +124,193 @@ export function LeaderboardPage() {
           <button
             type="button"
             onClick={() => leaderboardQuery.refetch()}
-            className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+            aria-label="Refresh leaderboard"
+            className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
           >
             <RefreshCw
-              className={`size-3.5 ${leaderboardQuery.isFetching ? 'animate-spin' : ''}`}
+              className={`size-4 ${leaderboardQuery.isFetching ? 'animate-spin text-amber-400' : ''}`}
             />
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
       </div>
 
-      {leaderboardQuery.isError && (
+      {usingOfflineCache && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <CloudOff className="size-4 shrink-0 text-amber-400" />
+          <span>Connection interrupted — showing cached scores while reconnecting every 3s.</span>
+        </div>
+      )}
+
+      {leaderboardQuery.isError && !usingOfflineCache && (
         <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
-          Failed to load leaderboard: {leaderboardQuery.error.message}
+          Unable to load leaderboard: {leaderboardQuery.error.message}
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 lg:col-span-2">
-          <div className="mb-4 flex items-center gap-2">
-            <Trophy className="size-5 text-amber-400" />
-            <h2 className="text-base font-semibold text-zinc-100">Top 20 Operators</h2>
+        {/* Main Panel: Top 10 Players */}
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 lg:col-span-2">
+          <div className="mb-5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Trophy className="size-6 text-amber-400" />
+              <h2 className="text-lg sm:text-xl font-bold text-zinc-50">Top 10 Defusers</h2>
+            </div>
+            <span className="font-mono text-xs text-zinc-500">Ranked by Bombs, then WPM</span>
           </div>
 
           {leaderboardQuery.isLoading ? (
-            <p className="py-8 text-center font-mono text-sm text-zinc-500">
-              Loading leaderboard...
+            <p className="py-12 text-center font-mono text-sm text-zinc-500">
+              Loading live rankings...
             </p>
-          ) : entries.length === 0 ? (
-            <p className="py-8 text-center font-mono text-sm text-zinc-500">
-              No scores submitted yet.
-            </p>
+          ) : topPlayers.length === 0 ? (
+            <div className="py-14 text-center space-y-2">
+              <Bomb className="mx-auto size-10 text-zinc-700" />
+              <p className="font-mono text-sm text-zinc-400">No scores recorded yet.</p>
+              <p className="text-xs text-zinc-500">Defuse a bomb on the Game screen to claim #1!</p>
+            </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-800 font-mono text-xs uppercase text-zinc-500">
-                    <th className="py-2 pr-3">#</th>
-                    <th className="py-2 pr-3">Operator</th>
-                    <th className="py-2 pr-3">Squad</th>
-                    <th className="py-2 pr-3">Lang</th>
-                    <th className="py-2 pr-3 text-right">Bombs</th>
-                    <th className="py-2 pr-3 text-right">WPM</th>
-                    <th className="py-2 text-right">Acc</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/70">
-                  {entries.map((entry, idx) => (
-                    <tr key={entry.id} className="hover:bg-zinc-800/30">
-                      <td className="py-2.5 pr-3 font-mono text-zinc-400">{idx + 1}</td>
-                      <td className="py-2.5 pr-3 font-medium text-zinc-100">{entry.name}</td>
-                      <td className="py-2.5 pr-3 text-zinc-400">{entry.squad}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs uppercase text-zinc-400">
-                        {entry.lang}
-                      </td>
-                      <td className="py-2.5 pr-3 text-right font-mono font-bold text-amber-400">
-                        {entry.bombs_defused}
-                      </td>
-                      <td className="py-2.5 pr-3 text-right font-mono text-zinc-200">
-                        {entry.wpm.toFixed(1)}
-                      </td>
-                      <td className="py-2.5 text-right font-mono text-zinc-300">
-                        {entry.accuracy.toFixed(1)}%
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="space-y-2.5">
+              {topPlayers.map((entry, idx) => {
+                const rank = idx + 1;
+                const isTopThree = rank <= 3;
+                const rowHighlight =
+                  rank === 1
+                    ? 'border-amber-400/40 bg-amber-400/10'
+                    : rank === 2
+                      ? 'border-zinc-400/30 bg-zinc-800/60'
+                      : rank === 3
+                        ? 'border-orange-400/30 bg-orange-500/10'
+                        : 'border-zinc-800/80 bg-zinc-950/60';
+
+                return (
+                  <div
+                    key={entry.id}
+                    className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 transition ${rowHighlight}`}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <RankBadge rank={rank} />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`truncate font-bold ${
+                              isTopThree ? 'text-base sm:text-lg text-zinc-50' : 'text-zinc-100'
+                            }`}
+                          >
+                            {entry.name}
+                          </span>
+                          <span className="rounded-md border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-xs font-medium text-zinc-300">
+                            {entry.squad}
+                          </span>
+                          <span className="rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-300">
+                            {entry.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-5 shrink-0">
+                      <div className="text-right">
+                        <p className="font-mono text-xl sm:text-2xl font-black leading-none text-amber-400 tabular-nums">
+                          {entry.bombs_defused}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                          Bombs
+                        </p>
+                      </div>
+
+                      <div className="w-16 text-right">
+                        <p className="font-mono text-base sm:text-lg font-bold leading-none text-zinc-100 tabular-nums">
+                          {entry.wpm.toFixed(1)}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                          WPM
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
 
-        <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
-          <div className="mb-4 flex items-center gap-2">
-            <Users className="size-5 text-emerald-400" />
-            <h2 className="text-base font-semibold text-zinc-100">Top Squads</h2>
+        {/* Side / Bottom Panel: Top Squads */}
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
+          <div className="mb-5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Users className="size-6 text-emerald-400" />
+              <h2 className="text-lg sm:text-xl font-bold text-zinc-50">Top Squads</h2>
+            </div>
+            <Flame className="size-5 text-orange-400" />
           </div>
 
           {leaderboardQuery.isLoading ? (
-            <p className="py-8 text-center font-mono text-sm text-zinc-500">Loading squads...</p>
+            <p className="py-12 text-center font-mono text-sm text-zinc-500">
+              Loading squad battle...
+            </p>
           ) : topSquads.length === 0 ? (
-            <p className="py-8 text-center font-mono text-sm text-zinc-500">No squad stats yet.</p>
+            <p className="py-12 text-center font-mono text-sm text-zinc-500">
+              No squad totals yet.
+            </p>
           ) : (
             <ul className="space-y-3">
-              {topSquads.map((squad, idx) => (
-                <li
-                  key={squad.squad}
-                  className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-zinc-100">
-                      <span className="mr-2 font-mono text-xs text-zinc-500">#{idx + 1}</span>
-                      {squad.squad}
-                    </span>
-                    <span className="font-mono text-sm font-bold text-amber-400">
-                      {squad.total_bombs_defused} bombs
-                    </span>
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between font-mono text-xs text-zinc-400">
-                    <span>{squad.player_count} runs</span>
-                    <span>{squad.avg_wpm.toFixed(1)} avg WPM</span>
-                    <span>{squad.avg_accuracy.toFixed(1)}% acc</span>
-                  </div>
-                </li>
-              ))}
+              {topSquads.map((squad, idx) => {
+                const rank = idx + 1;
+                const widthPct = Math.max(
+                  10,
+                  Math.round((squad.total_bombs_defused / leadingSquadBombs) * 100),
+                );
+
+                return (
+                  <li
+                    key={squad.squad}
+                    className={`rounded-xl border p-3.5 ${
+                      rank === 1
+                        ? 'border-emerald-500/40 bg-emerald-500/10'
+                        : 'border-zinc-800 bg-zinc-950/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`font-mono text-xs font-black ${
+                            rank === 1
+                              ? 'text-amber-300'
+                              : rank === 2
+                                ? 'text-zinc-300'
+                                : rank === 3
+                                  ? 'text-orange-300'
+                                  : 'text-zinc-500'
+                          }`}
+                        >
+                          #{rank}
+                        </span>
+                        <span className="truncate font-bold text-zinc-100">{squad.squad}</span>
+                      </div>
+                      <span className="shrink-0 font-mono text-base font-black text-amber-400 tabular-nums">
+                        {squad.total_bombs_defused}
+                        <span className="ml-1 text-[11px] font-medium text-zinc-400">bombs</span>
+                      </span>
+                    </div>
+
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                      <div
+                        className={`h-full rounded-full ${
+                          rank === 1 ? 'bg-emerald-400' : 'bg-amber-400/80'
+                        }`}
+                        style={{ width: `${widthPct}%` }}
+                      />
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-zinc-400">
+                      <span>{squad.player_count} runs</span>
+                      <span>{squad.avg_wpm.toFixed(1)} avg WPM</span>
+                      <span>best {squad.best_bombs_defused}</span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

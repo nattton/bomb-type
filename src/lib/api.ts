@@ -30,8 +30,15 @@ export function fetchLeaderboard(lang: LeaderboardLangFilter = 'all') {
   return requestJson<LeaderboardResponse>(`/api/leaderboard?${params.toString()}`);
 }
 
+export interface ScoreRank {
+  overall: number;
+  total: number;
+  lang: number;
+  lang_total: number;
+}
+
 export function submitScore(payload: ScoreSubmission) {
-  return requestJson<{ entry: LeaderboardEntry }>('/api/leaderboard', {
+  return requestJson<{ entry: LeaderboardEntry; rank?: ScoreRank }>('/api/leaderboard', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
