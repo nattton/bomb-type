@@ -70,3 +70,30 @@ export const phrasesQuerySchema = z.object({
   tier: z.coerce.number().int().min(1).max(5).optional(),
 });
 export type PhrasesQuery = z.infer<typeof phrasesQuerySchema>;
+
+export const liveGameSettingsSchema = z.object({
+  initial_seconds: z.number().min(5).max(120),
+  danger_threshold_seconds: z.number().min(1).max(30),
+  easy_max_bomb: z.number().int().min(1).max(50),
+  easy_bonus_seconds: z.number().min(0).max(30),
+  medium_max_bomb: z.number().int().min(2).max(100),
+  medium_bonus_seconds: z.number().min(0).max(30),
+  boss_bonus_seconds: z.number().min(0).max(30),
+  streak_threshold: z.number().int().min(2).max(10),
+  streak_min_accuracy: z.number().min(80).max(100),
+  streak_bonus_seconds: z.number().min(0).max(10),
+});
+export type LiveGameSettings = z.infer<typeof liveGameSettingsSchema>;
+
+export const DEFAULT_LIVE_GAME_SETTINGS: LiveGameSettings = {
+  initial_seconds: 30,
+  danger_threshold_seconds: 5,
+  easy_max_bomb: 3,
+  easy_bonus_seconds: 5,
+  medium_max_bomb: 7,
+  medium_bonus_seconds: 7,
+  boss_bonus_seconds: 10,
+  streak_threshold: 3,
+  streak_min_accuracy: 98,
+  streak_bonus_seconds: 1,
+};

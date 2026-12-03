@@ -1,6 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudUpload, Download, Lock, LogOut, Plus, ShieldAlert, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import {
+  CheckCircle2,
+  CloudUpload,
+  Download,
+  Lock,
+  LogOut,
+  Plus,
+  Save,
+  ShieldAlert,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { DEFAULT_PHRASES, numericTierToPhraseTier } from '../data/defaultPhrases';
 import {
   adminLogin,
@@ -11,16 +22,21 @@ import {
   deleteLeaderboardEntry,
   deletePhrase,
   fetchAdminSession,
+  fetchGameSettings,
   fetchLeaderboard,
   fetchPhrases,
   submitScore,
+  updateGameSettings,
 } from '../lib/api';
 import { getOfflineScores, setOfflineScores } from '../lib/offlineCache';
 import {
   createPhraseSchema,
+  DEFAULT_LIVE_GAME_SETTINGS,
+  liveGameSettingsSchema,
   type Lang,
   type LeaderboardEntry,
   type LeaderboardLangFilter,
+  type LiveGameSettings,
 } from '../shared/schemas';
 
 function escapeCsvCell(value: string | number): string {
@@ -79,6 +95,36 @@ const BUILTIN_EN_COUNT =
   DEFAULT_PHRASES.en.MEDIUM.length +
   DEFAULT_PHRASES.en.BOSS.length;
 
+const SETTINGS_PRESETS: Array<{ label: string; values: LiveGameSettings }> = [
+  {
+    label: 'Normal Round (30s)',
+    values: DEFAULT_LIVE_GAME_SETTINGS,
+  },
+  {
+    label: 'Arcade Fast (15s)',
+    values: {
+      ...DEFAULT_LIVE_GAME_SETTINGS,
+      initial_seconds: 15,
+      easy_bonus_seconds: 3,
+      medium_bonus_seconds: 4,
+      boss_bonus_seconds: 5,
+    },
+  },
+  {
+    label: 'Sudden Death Finals (12s)',
+    values: {
+      ...DEFAULT_LIVE_GAME_SETTINGS,
+      initial_seconds: 12,
+      danger_threshold_seconds: 4,
+      easy_max_bomb: 2,
+      easy_bonus_seconds: 2,
+      medium_max_bomb: 5,
+      medium_bonus_seconds: 3,
+      boss_bonus_seconds: 4,
+    },
+  },
+];
+
 export function AdminPage() {
   const queryClient = useQueryClient();
   const [password, setPassword] = useState('');
@@ -90,6 +136,9 @@ export function AdminPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [offlineCount, setOfflineCount] = useState(() => getOfflineScores().length);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [settingsDraft, setSettingsDraft] = useState<LiveGameSettings>(DEFAULT_LIVE_GAME_SETTINGS);
+  const [settingsStatus, setSettingsStatus] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const sessionQuery = useQuery({
     queryKey: ['admin', 'me'],
@@ -134,6 +183,33 @@ export function AdminPage() {
     queryKey: ['leaderboard', 'all'],
     queryFn: () => fetchLeaderboard('all'),
     enabled: isAuthenticated,
+  });
+
+  const settingsQuery = useQuery({
+    queryKey: ['settings'],
+    queryFn: fetchGameSettings,
+    enabled: isAuthenticated,
+  });
+
+  useEffect(() => {
+    if (settingsQuery.data?.settings) {
+      setSettingsDraft(settingsQuery.data.settings);
+    }
+  }, [settingsQuery.data]);
+
+  const saveSettingsMutation = useMutation({
+    mutationFn: updateGameSettings,
+    onSuccess: (data) => {
+      setSettingsDraft(data.settings);
+      setSettingsError(null);
+      setSettingsStatus('Live settings saved to D1.');
+      queryClient.setQueryData(['settings'], data);
+    },
+    onError: (err: Error) => {
+      handleAuthError(err);
+      setSettingsStatus(null);
+      setSettingsError(err.message);
+    },
   });
 
   const addPhraseMutation = useMutation({
@@ -217,6 +293,30 @@ export function AdminPage() {
     }
     setLoginError(null);
     loginMutation.mutate(password);
+  }
+
+  function handleSaveSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = liveGameSettingsSchema.safeParse(settingsDraft);
+    if (!parsed.success) {
+      setSettingsStatus(null);
+      setSettingsError(parsed.error.issues[0]?.message ?? 'Invalid settings');
+      return;
+    }
+    if (parsed.data.medium_max_bomb <= parsed.data.easy_max_bomb) {
+      setSettingsStatus(null);
+      setSettingsError('Medium max bomb must be greater than Easy max bomb');
+      return;
+    }
+    setSettingsError(null);
+    saveSettingsMutation.mutate(parsed.data);
+  }
+
+  function updateDraftField<K extends keyof LiveGameSettings>(key: K, raw: string) {
+    const num = Number(raw);
+    if (Number.isNaN(num)) return;
+    setSettingsDraft((prev) => ({ ...prev, [key]: num }));
+    setSettingsStatus(null);
   }
 
   function handleAddPhrase(event: FormEvent<HTMLFormElement>) {
@@ -356,6 +456,209 @@ export function AdminPage() {
           )}
         </section>
       )}
+
+      {/* Live Timer & Difficulty Controls (D1) */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <SlidersHorizontal className="size-5 text-amber-400" />
+            <div>
+              <h2 className="text-base font-bold text-zinc-100">
+                Live Timer &amp; Difficulty Controls (D1)
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Changes apply immediately for all players without redeploying.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {SETTINGS_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setSettingsDraft(preset.values);
+                  setSettingsStatus(null);
+                  setSettingsError(null);
+                }}
+                className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-zinc-300 transition hover:border-amber-400/60 hover:text-amber-300"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveSettings} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-zinc-400">Start Time (s)</span>
+              <input
+                type="number"
+                min={5}
+                max={120}
+                step={1}
+                value={settingsDraft.initial_seconds}
+                onChange={(e) => updateDraftField('initial_seconds', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-zinc-400">
+                Danger Under (s)
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                step={1}
+                value={settingsDraft.danger_threshold_seconds}
+                onChange={(e) => updateDraftField('danger_threshold_seconds', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-emerald-400">
+                EASY Bonus (s)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={30}
+                step={0.5}
+                value={settingsDraft.easy_bonus_seconds}
+                onChange={(e) => updateDraftField('easy_bonus_seconds', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-amber-400">
+                MEDIUM Bonus (s)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={30}
+                step={0.5}
+                value={settingsDraft.medium_bonus_seconds}
+                onChange={(e) => updateDraftField('medium_bonus_seconds', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-red-400">BOSS Bonus (s)</span>
+              <input
+                type="number"
+                min={0}
+                max={30}
+                step={0.5}
+                value={settingsDraft.boss_bonus_seconds}
+                onChange={(e) => updateDraftField('boss_bonus_seconds', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-zinc-400">EASY Max Bomb #</span>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                step={1}
+                value={settingsDraft.easy_max_bomb}
+                onChange={(e) => updateDraftField('easy_max_bomb', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-zinc-400">
+                MEDIUM Max Bomb #
+              </span>
+              <input
+                type="number"
+                min={2}
+                max={100}
+                step={1}
+                value={settingsDraft.medium_max_bomb}
+                onChange={(e) => updateDraftField('medium_max_bomb', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-cyan-400">
+                Streak Bombs (x)
+              </span>
+              <input
+                type="number"
+                min={2}
+                max={10}
+                step={1}
+                value={settingsDraft.streak_threshold}
+                onChange={(e) => updateDraftField('streak_threshold', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-cyan-400">
+                Streak Min Acc (%)
+              </span>
+              <input
+                type="number"
+                min={80}
+                max={100}
+                step={1}
+                value={settingsDraft.streak_min_accuracy}
+                onChange={(e) => updateDraftField('streak_min_accuracy', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono text-[11px] uppercase text-cyan-400">
+                Streak Bonus (s)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                step={0.5}
+                value={settingsDraft.streak_bonus_seconds}
+                onChange={(e) => updateDraftField('streak_bonus_seconds', e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 focus:border-amber-400 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs">
+              {settingsError && <span className="text-red-400">{settingsError}</span>}
+              {settingsStatus && (
+                <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                  <CheckCircle2 className="size-3.5" />
+                  {settingsStatus}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={saveSettingsMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-4 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50"
+            >
+              <Save className="size-3.5" />
+              {saveSettingsMutation.isPending ? 'Saving...' : 'Save Live Settings'}
+            </button>
+          </div>
+        </form>
+      </section>
 
       {/* Phrase Manager */}
       <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 space-y-4">

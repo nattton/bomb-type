@@ -17,14 +17,20 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BombVisual } from '../components/BombVisual';
 import { QuickLoginCard } from '../components/QuickLoginCard';
-import { TypingDisplay } from '../components/TypingDisplay';
+import { TypingDisplay, type TypingStats } from '../components/TypingDisplay';
 import { GAME_SETTINGS, getDifficultyForBomb } from '../config/gameSettings';
 import { DEFAULT_PHRASES, numericTierToPhraseTier, type PhraseTier } from '../data/defaultPhrases';
 import { soundManager } from '../engine/SoundManager';
 import { useBombTimer } from '../hooks/useBombTimer';
-import { fetchLeaderboard, fetchPhrases, submitScore, type ScoreRank } from '../lib/api';
+import {
+  fetchGameSettings,
+  fetchLeaderboard,
+  fetchPhrases,
+  submitScore,
+  type ScoreRank,
+} from '../lib/api';
 import { saveOfflineScore } from '../lib/offlineCache';
-import type { Lang } from '../shared/schemas';
+import { DEFAULT_LIVE_GAME_SETTINGS, type Lang } from '../shared/schemas';
 import { usePlayerStore } from '../store/usePlayerStore';
 
 type GamePhase = 'IDLE' | 'COUNTDOWN' | 'PLAYING' | 'RESULT';
@@ -36,8 +42,6 @@ interface RunResult {
   accuracy: number;
 }
 
-const INITIAL_BOMB_SECONDS = GAME_SETTINGS.timer.initialSeconds;
-
 export function GamePage() {
   const queryClient = useQueryClient();
   const { player, login, setLang, logout } = usePlayerStore();
@@ -45,8 +49,14 @@ export function GamePage() {
   const [phase, setPhase] = useState<GamePhase>('IDLE');
   const [countdownStep, setCountdownStep] = useState<CountdownStep>(3);
   const [bombsDefused, setBombsDefused] = useState(0);
+  const [perfectStreak, setPerfectStreak] = useState(0);
   const [currentPhrase, setCurrentPhrase] = useState('');
-  const [defuseStamp, setDefuseStamp] = useState<{ key: number; bonus: number } | null>(null);
+  const [defuseStamp, setDefuseStamp] = useState<{
+    key: number;
+    bonus: number;
+    streakBonus?: number;
+    streakCount?: number;
+  } | null>(null);
   const [isMuted, setIsMuted] = useState(() => soundManager.isMuted());
   const [explosionShakeKey, setExplosionShakeKey] = useState(0);
   const [runResult, setRunResult] = useState<RunResult | null>(null);
@@ -61,12 +71,26 @@ export function GamePage() {
   const sessionTotalRef = useRef(0);
   const sessionStartRef = useRef<number | null>(null);
   const bombsDefusedRef = useRef(0);
+  const perfectStreakRef = useRef(0);
   const transitionTimerRef = useRef<number | null>(null);
   const stampTimerRef = useRef<number | null>(null);
 
+  const settingsQuery = useQuery({
+    queryKey: ['settings'],
+    queryFn: fetchGameSettings,
+    staleTime: 30_000,
+    retry: 1,
+  });
+
+  const liveSettings = settingsQuery.data?.settings ?? DEFAULT_LIVE_GAME_SETTINGS;
+  const liveSettingsRef = useRef(liveSettings);
+  useEffect(() => {
+    liveSettingsRef.current = liveSettings;
+  }, [liveSettings]);
+
   const activeLang: Lang = player?.lang ?? 'en';
   const currentBombNumber = bombsDefused + 1;
-  const currentDifficulty = getDifficultyForBomb(currentBombNumber);
+  const currentDifficulty = getDifficultyForBomb(currentBombNumber, liveSettings);
 
   const customPhrasesQuery = useQuery({
     queryKey: ['phrases', activeLang],
@@ -172,8 +196,8 @@ export function GamePage() {
     stop: stopTimer,
     reset: resetTimer,
   } = useBombTimer({
-    initialSeconds: INITIAL_BOMB_SECONDS,
-    dangerThreshold: GAME_SETTINGS.timer.dangerThresholdSeconds,
+    initialSeconds: liveSettings.initial_seconds,
+    dangerThreshold: liveSettings.danger_threshold_seconds,
     onTick: (urgent) => soundManager.playTick(urgent),
     onExplode: handleExplode,
   });
@@ -191,14 +215,16 @@ export function GamePage() {
     sessionTotalRef.current = 0;
     sessionStartRef.current = null;
     bombsDefusedRef.current = 0;
+    perfectStreakRef.current = 0;
 
     setBombsDefused(0);
+    setPerfectStreak(0);
     setDefuseStamp(null);
     setRunResult(null);
     setSubmittedEntryId(null);
     setSubmittedRank(null);
     setSubmissionStatus('idle');
-    resetTimer(INITIAL_BOMB_SECONDS);
+    resetTimer(liveSettingsRef.current.initial_seconds);
 
     setCountdownStep(3);
     setPhase('COUNTDOWN');
@@ -221,11 +247,15 @@ export function GamePage() {
         soundManager.playCountdownBeep(step === 'GO');
       } else {
         window.clearInterval(interval);
-        const firstPhrase = pickPhraseRef.current(player.lang, getDifficultyForBomb(1).tier);
+        const settings = liveSettingsRef.current;
+        const firstPhrase = pickPhraseRef.current(
+          player.lang,
+          getDifficultyForBomb(1, settings).tier,
+        );
         setCurrentPhrase(firstPhrase);
         sessionStartRef.current = Date.now();
         setPhase('PLAYING');
-        startTimer(INITIAL_BOMB_SECONDS);
+        startTimer(settings.initial_seconds);
       }
     }, GAME_SETTINGS.countdown.stepDurationMs);
 
@@ -285,32 +315,54 @@ export function GamePage() {
     }
   }, []);
 
-  const handlePhraseComplete = useCallback(() => {
-    if (!player || phase !== 'PLAYING') return;
+  const handlePhraseComplete = useCallback(
+    (stats: TypingStats) => {
+      if (!player || phase !== 'PLAYING') return;
 
-    const completedBomb = bombsDefusedRef.current + 1;
-    const { bonus } = getDifficultyForBomb(completedBomb);
+      const settings = liveSettingsRef.current;
+      const completedBomb = bombsDefusedRef.current + 1;
+      const { bonus } = getDifficultyForBomb(completedBomb, settings);
 
-    soundManager.playDefusedChime();
-    addTime(bonus);
+      const isPerfect = stats.accuracy >= settings.streak_min_accuracy;
+      const nextStreak = isPerfect ? perfectStreakRef.current + 1 : 0;
+      perfectStreakRef.current = nextStreak;
+      setPerfectStreak(nextStreak);
 
-    const nextDefused = bombsDefusedRef.current + 1;
-    bombsDefusedRef.current = nextDefused;
-    setBombsDefused(nextDefused);
+      const triggeredStreakBonus =
+        nextStreak >= settings.streak_threshold ? settings.streak_bonus_seconds : 0;
 
-    const stampKey = Date.now();
-    setDefuseStamp({ key: stampKey, bonus });
-    if (stampTimerRef.current !== null) {
-      window.clearTimeout(stampTimerRef.current);
-    }
-    stampTimerRef.current = window.setTimeout(() => {
-      setDefuseStamp(null);
-    }, GAME_SETTINGS.effects.defuseStampDurationMs);
+      if (triggeredStreakBonus > 0) {
+        soundManager.playPerfectStreakChime();
+      } else {
+        soundManager.playDefusedChime();
+      }
 
-    const nextDifficulty = getDifficultyForBomb(nextDefused + 1);
-    const nextPhrase = pickPhraseRef.current(player.lang, nextDifficulty.tier);
-    setCurrentPhrase(nextPhrase);
-  }, [player, phase, addTime]);
+      addTime(bonus + triggeredStreakBonus);
+
+      const nextDefused = bombsDefusedRef.current + 1;
+      bombsDefusedRef.current = nextDefused;
+      setBombsDefused(nextDefused);
+
+      const stampKey = Date.now();
+      setDefuseStamp({
+        key: stampKey,
+        bonus,
+        streakBonus: triggeredStreakBonus,
+        streakCount: nextStreak,
+      });
+      if (stampTimerRef.current !== null) {
+        window.clearTimeout(stampTimerRef.current);
+      }
+      stampTimerRef.current = window.setTimeout(() => {
+        setDefuseStamp(null);
+      }, GAME_SETTINGS.effects.defuseStampDurationMs);
+
+      const nextDifficulty = getDifficultyForBomb(nextDefused + 1, settings);
+      const nextPhrase = pickPhraseRef.current(player.lang, nextDifficulty.tier);
+      setCurrentPhrase(nextPhrase);
+    },
+    [player, phase, addTime],
+  );
 
   const handleLogout = useCallback(() => {
     stopTimer();
@@ -428,15 +480,18 @@ export function GamePage() {
 
           <div className="space-y-2">
             <p className="font-mono text-6xl font-black tracking-tight text-red-500 drop-shadow-[0_0_16px_rgba(239,68,68,0.55)] tabular-nums">
-              {INITIAL_BOMB_SECONDS.toFixed(2).padStart(5, '0')}
+              {liveSettings.initial_seconds.toFixed(2).padStart(5, '0')}
             </p>
             <p className="font-mono text-xs uppercase tracking-widest text-zinc-500">
-              Bombs 1-{GAME_SETTINGS.difficulty.easy.maxBomb}: EASY (+
-              {GAME_SETTINGS.difficulty.easy.bonusSeconds}s) · Bombs{' '}
-              {GAME_SETTINGS.difficulty.easy.maxBomb + 1}-{GAME_SETTINGS.difficulty.medium.maxBomb}:
-              MEDIUM (+{GAME_SETTINGS.difficulty.medium.bonusSeconds}s) · Bombs{' '}
-              {GAME_SETTINGS.difficulty.medium.maxBomb + 1}+: BOSS (+
-              {GAME_SETTINGS.difficulty.boss.bonusSeconds}s)
+              Bombs 1-{liveSettings.easy_max_bomb}: EASY (+{liveSettings.easy_bonus_seconds}s) ·
+              Bombs {liveSettings.easy_max_bomb + 1}-{liveSettings.medium_max_bomb}: MEDIUM (+
+              {liveSettings.medium_bonus_seconds}s) · Bombs {liveSettings.medium_max_bomb + 1}+:
+              BOSS (+{liveSettings.boss_bonus_seconds}s)
+            </p>
+            <p className="font-mono text-[11px] text-cyan-400/90">
+              ⚡ {liveSettings.streak_threshold}+ Perfect Bombs (&ge;
+              {liveSettings.streak_min_accuracy}% acc) = +
+              {liveSettings.streak_bonus_seconds.toFixed(1)}s Streak Bonus
             </p>
           </div>
 
@@ -477,10 +532,13 @@ export function GamePage() {
         <div className="space-y-5">
           <BombVisual
             timeLeft={timeLeft}
-            maxSeconds={INITIAL_BOMB_SECONDS}
+            maxSeconds={liveSettings.initial_seconds}
             bombNumber={currentBombNumber}
             tier={currentDifficulty.tier}
             bonusSeconds={currentDifficulty.bonus}
+            perfectStreak={perfectStreak}
+            streakThreshold={liveSettings.streak_threshold}
+            streakBonusSeconds={liveSettings.streak_bonus_seconds}
             isDanger={isDanger}
             isExploded={isExploded}
             defuseStamp={defuseStamp}

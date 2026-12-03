@@ -3,6 +3,7 @@ import type {
   LeaderboardEntry,
   LeaderboardLangFilter,
   LeaderboardResponse,
+  LiveGameSettings,
   Phrase,
   ScoreSubmission,
 } from '../shared/schemas';
@@ -61,8 +62,22 @@ export function adminLogout() {
   });
 }
 
-export function fetchLeaderboard(lang: LeaderboardLangFilter = 'all') {
+export function fetchGameSettings() {
+  return requestJson<{ settings: LiveGameSettings }>('/api/settings');
+}
+
+export function updateGameSettings(payload: LiveGameSettings) {
+  return requestJson<{ settings: LiveGameSettings }>('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchLeaderboard(lang: LeaderboardLangFilter = 'all', bestOnly = false) {
   const params = new URLSearchParams({ lang });
+  if (bestOnly) {
+    params.set('best', 'true');
+  }
   return requestJson<LeaderboardResponse>(`/api/leaderboard?${params.toString()}`);
 }
 

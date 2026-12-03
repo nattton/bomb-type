@@ -1,10 +1,25 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bomb, CloudOff, Crown, Flame, Medal, RefreshCw, Trophy, Users } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Bomb,
+  CloudOff,
+  Crown,
+  Flame,
+  Medal,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+  UserCheck,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { GAME_SETTINGS } from '../config/gameSettings';
+import { soundManager } from '../engine/SoundManager';
 import { fetchLeaderboard } from '../lib/api';
 import { loadLeaderboardCache, saveLeaderboardCache } from '../lib/offlineCache';
 import type {
+  Lang,
   LeaderboardEntry,
   LeaderboardLangFilter,
   LeaderboardResponse,
@@ -158,10 +173,11 @@ function PlayerLeaderboardPanel({
 
 async function fetchWithOfflineFallback(
   lang: LeaderboardLangFilter,
+  bestOnly: boolean,
   onOfflineChange: (offline: boolean) => void,
 ): Promise<LeaderboardResponse> {
   try {
-    const data = await fetchLeaderboard(lang);
+    const data = await fetchLeaderboard(lang, bestOnly);
     saveLeaderboardCache(lang, data);
     onOfflineChange(false);
     return data;
@@ -175,32 +191,107 @@ async function fetchWithOfflineFallback(
   }
 }
 
+interface NewLeaderCelebration {
+  key: number;
+  lang: Lang;
+  entry: LeaderboardEntry;
+}
+
+const CONFETTI_PIECES = [
+  { left: '6%', delay: '0s', color: 'bg-amber-400' },
+  { left: '15%', delay: '0.3s', color: 'bg-emerald-400' },
+  { left: '26%', delay: '0.15s', color: 'bg-cyan-400' },
+  { left: '38%', delay: '0.45s', color: 'bg-pink-400' },
+  { left: '50%', delay: '0.1s', color: 'bg-amber-300' },
+  { left: '63%', delay: '0.35s', color: 'bg-emerald-300' },
+  { left: '74%', delay: '0.2s', color: 'bg-orange-400' },
+  { left: '86%', delay: '0.5s', color: 'bg-cyan-300' },
+  { left: '94%', delay: '0.25s', color: 'bg-amber-400' },
+];
+
 export function LeaderboardPage() {
   const [lang, setLang] = useState<LeaderboardLangFilter>('all');
+  const [bestOnly, setBestOnly] = useState(true);
+  const [fanfareEnabled, setFanfareEnabled] = useState(false);
   const [usingOfflineCache, setUsingOfflineCache] = useState(false);
+  const [celebration, setCelebration] = useState<NewLeaderCelebration | null>(null);
+
+  const prevLeadersRef = useRef<{ th: number | null | undefined; en: number | null | undefined }>({
+    th: undefined,
+    en: undefined,
+  });
+  const celebrationTimerRef = useRef<number | null>(null);
 
   const mainQuery = useQuery<LeaderboardResponse>({
-    queryKey: ['leaderboard', lang],
-    queryFn: () => fetchWithOfflineFallback(lang, setUsingOfflineCache),
+    queryKey: ['leaderboard', lang, bestOnly],
+    queryFn: () => fetchWithOfflineFallback(lang, bestOnly, setUsingOfflineCache),
     refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
     placeholderData: (previous) => previous,
   });
 
   const thSplitQuery = useQuery<LeaderboardResponse>({
-    queryKey: ['leaderboard', 'th'],
-    queryFn: () => fetchWithOfflineFallback('th', setUsingOfflineCache),
+    queryKey: ['leaderboard', 'th', bestOnly],
+    queryFn: () => fetchWithOfflineFallback('th', bestOnly, setUsingOfflineCache),
     enabled: lang === 'all',
     refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
     placeholderData: (previous) => previous,
   });
 
   const enSplitQuery = useQuery<LeaderboardResponse>({
-    queryKey: ['leaderboard', 'en'],
-    queryFn: () => fetchWithOfflineFallback('en', setUsingOfflineCache),
+    queryKey: ['leaderboard', 'en', bestOnly],
+    queryFn: () => fetchWithOfflineFallback('en', bestOnly, setUsingOfflineCache),
     enabled: lang === 'all',
     refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
     placeholderData: (previous) => previous,
   });
+
+  const thTopEntry =
+    lang === 'all'
+      ? thSplitQuery.data?.entries[0]
+      : lang === 'th'
+        ? mainQuery.data?.entries[0]
+        : undefined;
+  const enTopEntry =
+    lang === 'all'
+      ? enSplitQuery.data?.entries[0]
+      : lang === 'en'
+        ? mainQuery.data?.entries[0]
+        : undefined;
+
+  useEffect(() => {
+    const checkTrack = (track: Lang, topEntry: LeaderboardEntry | undefined) => {
+      if (!topEntry) return;
+      const previousId = prevLeadersRef.current[track];
+      if (previousId === undefined) {
+        prevLeadersRef.current[track] = topEntry.id;
+        return;
+      }
+      if (previousId !== topEntry.id) {
+        prevLeadersRef.current[track] = topEntry.id;
+        setCelebration({ key: Date.now(), lang: track, entry: topEntry });
+        if (fanfareEnabled) {
+          soundManager.playNewLeaderFanfare();
+        }
+        if (celebrationTimerRef.current !== null) {
+          window.clearTimeout(celebrationTimerRef.current);
+        }
+        celebrationTimerRef.current = window.setTimeout(() => {
+          setCelebration(null);
+        }, 6500);
+      }
+    };
+
+    checkTrack('th', thTopEntry);
+    checkTrack('en', enTopEntry);
+  }, [thTopEntry, enTopEntry, fanfareEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (celebrationTimerRef.current !== null) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
+    };
+  }, []);
 
   const topSquads = mainQuery.data?.top_squads ?? [];
   const leadingSquadBombs = topSquads[0]?.total_bombs_defused || 1;
@@ -213,6 +304,15 @@ export function LeaderboardPage() {
     if (lang === 'all') {
       void thSplitQuery.refetch();
       void enSplitQuery.refetch();
+    }
+  };
+
+  const handleToggleFanfare = () => {
+    const next = !fanfareEnabled;
+    setFanfareEnabled(next);
+    if (next) {
+      soundManager.unlock();
+      soundManager.playNewLeaderFanfare();
     }
   };
 
@@ -269,6 +369,34 @@ export function LeaderboardPage() {
 
           <button
             type="button"
+            onClick={() => setBestOnly((prev) => !prev)}
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+              bestOnly
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+            }`}
+            title="Show only each player's personal best run per language"
+          >
+            <UserCheck className="size-4" />
+            <span>{bestOnly ? 'Best / Player' : 'All Runs'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleFanfare}
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+              fanfareEnabled
+                ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
+                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+            }`}
+            title="Play fanfare sound when a new #1 takes the lead"
+          >
+            {fanfareEnabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+            <span className="hidden sm:inline">Fanfare</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleRefresh}
             aria-label="Refresh leaderboard"
             className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
@@ -278,6 +406,60 @@ export function LeaderboardPage() {
           </button>
         </div>
       </div>
+
+      {/* Live "New #1!" Celebration Banner */}
+      {celebration && (
+        <section
+          key={celebration.key}
+          className="relative overflow-hidden rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-500/20 via-amber-400/15 to-emerald-500/20 px-6 py-5 shadow-[0_0_40px_rgba(251,191,36,0.3)]"
+        >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            {CONFETTI_PIECES.map((piece, idx) => (
+              <span
+                key={idx}
+                className={`animate-confetti absolute top-0 h-3 w-2 rounded-xs ${piece.color}`}
+                style={{ left: piece.left, animationDelay: piece.delay }}
+              />
+            ))}
+          </div>
+
+          <div className="relative flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="flex size-14 items-center justify-center rounded-2xl border-2 border-amber-300 bg-amber-400/20 text-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.5)]">
+                <Crown className="size-7" />
+              </div>
+              <div>
+                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-black uppercase tracking-[0.25em] text-amber-300">
+                  <Sparkles className="size-4" />
+                  NEW #1 CHAMPION ·{' '}
+                  {celebration.lang === 'th' ? '🇹🇭 THAI TRACK' : '🇺🇸 ENGLISH TRACK'}
+                </p>
+                <p className="mt-0.5 text-2xl sm:text-3xl font-black text-zinc-50">
+                  {celebration.entry.name}{' '}
+                  <span className="text-lg font-semibold text-amber-300">
+                    ({celebration.entry.squad})
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-5 font-mono">
+              <div className="text-right">
+                <p className="text-3xl font-black text-amber-300 tabular-nums">
+                  {celebration.entry.bombs_defused}
+                </p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-300">Bombs Defused</p>
+              </div>
+              <div className="text-right">
+                <p className="text-2xl font-bold text-zinc-100 tabular-nums">
+                  {celebration.entry.wpm.toFixed(1)}
+                </p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-300">WPM</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {usingOfflineCache && (
         <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">

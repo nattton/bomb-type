@@ -126,3 +126,18 @@
 .animate-explosion-flash {
   animation: explosion-flash 550ms ease-out forwards;
 }
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translateY(-20px) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(110px) rotate(360deg);
+  }
+}
+
+.animate-confetti {
+  animation: confetti-fall 2.2s ease-out infinite;
+}

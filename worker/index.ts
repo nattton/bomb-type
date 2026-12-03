@@ -2,10 +2,13 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
   createPhraseSchema,
+  DEFAULT_LIVE_GAME_SETTINGS,
   leaderboardLangFilterSchema,
+  liveGameSettingsSchema,
   phrasesQuerySchema,
   scoreSubmissionSchema,
   type LeaderboardEntry,
+  type LiveGameSettings,
   type Phrase,
   type SquadStat,
 } from '../src/shared/schemas';
@@ -118,6 +121,65 @@ api.post('/admin/logout', (c) => {
   return c.json({ authenticated: false });
 });
 
+api.get('/settings', async (c) => {
+  try {
+    const row = await c.env.DB.prepare('SELECT value FROM settings WHERE key = ?')
+      .bind('game')
+      .first<{ value: string }>();
+
+    if (!row?.value) {
+      return c.json({ settings: DEFAULT_LIVE_GAME_SETTINGS });
+    }
+
+    const parsed = liveGameSettingsSchema.safeParse({
+      ...DEFAULT_LIVE_GAME_SETTINGS,
+      ...(JSON.parse(row.value) as Partial<LiveGameSettings>),
+    });
+
+    return c.json({
+      settings: parsed.success ? parsed.data : DEFAULT_LIVE_GAME_SETTINGS,
+    });
+  } catch {
+    return c.json({ settings: DEFAULT_LIVE_GAME_SETTINGS });
+  }
+});
+
+api.put('/settings', requireAdmin, async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const parsed = liveGameSettingsSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Invalid settings values',
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
+
+  if (parsed.data.medium_max_bomb <= parsed.data.easy_max_bomb) {
+    return c.json({ error: 'Medium max bomb must be greater than Easy max bomb' }, 400);
+  }
+
+  await c.env.DB.prepare(
+    `INSERT INTO settings (key, value, updated_at)
+     VALUES ('game', ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET
+       value = excluded.value,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(JSON.stringify(parsed.data))
+    .run();
+
+  return c.json({ settings: parsed.data });
+});
+
 api.get('/leaderboard', async (c) => {
   const parsedLang = leaderboardLangFilterSchema.safeParse(c.req.query('lang') ?? 'all');
   if (!parsedLang.success) {
@@ -125,10 +187,50 @@ api.get('/leaderboard', async (c) => {
   }
 
   const lang = parsedLang.data;
+  const bestOnly = c.req.query('best') === 'true';
   const db = c.env.DB;
 
-  const entriesResult =
-    lang === 'all'
+  const entriesResult = bestOnly
+    ? lang === 'all'
+      ? await db
+          .prepare(
+            `WITH ranked AS (
+               SELECT
+                 id, name, squad, lang, bombs_defused, wpm, accuracy, created_at,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY LOWER(TRIM(name)), LOWER(TRIM(squad)), lang
+                   ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
+                 ) AS rn
+               FROM leaderboard
+             )
+             SELECT id, name, squad, lang, bombs_defused, wpm, accuracy, created_at
+             FROM ranked
+             WHERE rn = 1
+             ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
+             LIMIT 20`,
+          )
+          .all<LeaderboardEntry>()
+      : await db
+          .prepare(
+            `WITH ranked AS (
+               SELECT
+                 id, name, squad, lang, bombs_defused, wpm, accuracy, created_at,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY LOWER(TRIM(name)), LOWER(TRIM(squad)), lang
+                   ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
+                 ) AS rn
+               FROM leaderboard
+               WHERE lang = ?
+             )
+             SELECT id, name, squad, lang, bombs_defused, wpm, accuracy, created_at
+             FROM ranked
+             WHERE rn = 1
+             ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
+             LIMIT 20`,
+          )
+          .bind(lang)
+          .all<LeaderboardEntry>()
+    : lang === 'all'
       ? await db
           .prepare(
             `SELECT id, name, squad, lang, bombs_defused, wpm, accuracy, created_at

@@ -1,13 +1,23 @@
 import type { PhraseTier } from '../data/defaultPhrases';
+import { DEFAULT_LIVE_GAME_SETTINGS, type LiveGameSettings } from '../shared/schemas';
+
+export const SQUAD_PRESETS = [
+  'Business Analyst',
+  'Tester',
+  'Software Engineer',
+  'ttb spark',
+  'Product',
+  'Design',
+] as const;
 
 export const GAME_SETTINGS = {
   timer: {
     /** Starting countdown time in seconds */
-    initialSeconds: 30,
+    initialSeconds: DEFAULT_LIVE_GAME_SETTINGS.initial_seconds,
     /** Maximum accumulated time allowed in seconds */
     maxSeconds: 99.99,
     /** Remaining seconds threshold that triggers red danger vignette & urgent tick */
-    dangerThresholdSeconds: 5,
+    dangerThresholdSeconds: DEFAULT_LIVE_GAME_SETTINGS.danger_threshold_seconds,
     /** Tick-tock sound interval in milliseconds during normal time */
     normalTickMs: 1000,
     /** Tick-tock sound interval in milliseconds during danger time */
@@ -20,18 +30,23 @@ export const GAME_SETTINGS = {
   difficulty: {
     easy: {
       /** Bombs 1..maxBomb use EASY tier */
-      maxBomb: 3,
-      bonusSeconds: 5,
+      maxBomb: DEFAULT_LIVE_GAME_SETTINGS.easy_max_bomb,
+      bonusSeconds: DEFAULT_LIVE_GAME_SETTINGS.easy_bonus_seconds,
     },
     medium: {
       /** Bombs (easy.maxBomb + 1)..maxBomb use MEDIUM tier */
-      maxBomb: 7,
-      bonusSeconds: 7,
+      maxBomb: DEFAULT_LIVE_GAME_SETTINGS.medium_max_bomb,
+      bonusSeconds: DEFAULT_LIVE_GAME_SETTINGS.medium_bonus_seconds,
     },
     boss: {
       /** Bombs above medium.maxBomb use BOSS tier */
-      bonusSeconds: 10,
+      bonusSeconds: DEFAULT_LIVE_GAME_SETTINGS.boss_bonus_seconds,
     },
+  },
+  streak: {
+    threshold: DEFAULT_LIVE_GAME_SETTINGS.streak_threshold,
+    minAccuracy: DEFAULT_LIVE_GAME_SETTINGS.streak_min_accuracy,
+    bonusSeconds: DEFAULT_LIVE_GAME_SETTINGS.streak_bonus_seconds,
   },
   effects: {
     /** Duration the green DEFUSED! stamp stays visible */
@@ -45,12 +60,15 @@ export const GAME_SETTINGS = {
   },
 } as const;
 
-export function getDifficultyForBomb(bombNumber: number): { tier: PhraseTier; bonus: number } {
-  if (bombNumber <= GAME_SETTINGS.difficulty.easy.maxBomb) {
-    return { tier: 'EASY', bonus: GAME_SETTINGS.difficulty.easy.bonusSeconds };
+export function getDifficultyForBomb(
+  bombNumber: number,
+  liveSettings: LiveGameSettings = DEFAULT_LIVE_GAME_SETTINGS,
+): { tier: PhraseTier; bonus: number } {
+  if (bombNumber <= liveSettings.easy_max_bomb) {
+    return { tier: 'EASY', bonus: liveSettings.easy_bonus_seconds };
   }
-  if (bombNumber <= GAME_SETTINGS.difficulty.medium.maxBomb) {
-    return { tier: 'MEDIUM', bonus: GAME_SETTINGS.difficulty.medium.bonusSeconds };
+  if (bombNumber <= liveSettings.medium_max_bomb) {
+    return { tier: 'MEDIUM', bonus: liveSettings.medium_bonus_seconds };
   }
-  return { tier: 'BOSS', bonus: GAME_SETTINGS.difficulty.boss.bonusSeconds };
+  return { tier: 'BOSS', bonus: liveSettings.boss_bonus_seconds };
 }

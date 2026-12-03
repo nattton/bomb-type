@@ -1,4 +1,4 @@
-import { Bomb, Flame, ShieldCheck } from 'lucide-react';
+import { Bomb, Flame, ShieldCheck, Zap } from 'lucide-react';
 import { GAME_SETTINGS } from '../config/gameSettings';
 import type { PhraseTier } from '../data/defaultPhrases';
 
@@ -8,9 +8,12 @@ interface BombVisualProps {
   bombNumber: number;
   tier: PhraseTier;
   bonusSeconds: number;
+  perfectStreak?: number;
+  streakThreshold?: number;
+  streakBonusSeconds?: number;
   isDanger: boolean;
   isExploded: boolean;
-  defuseStamp: { key: number; bonus: number } | null;
+  defuseStamp: { key: number; bonus: number; streakBonus?: number; streakCount?: number } | null;
 }
 
 const TIER_BADGE: Record<PhraseTier, string> = {
@@ -25,12 +28,16 @@ export function BombVisual({
   bombNumber,
   tier,
   bonusSeconds,
+  perfectStreak = 0,
+  streakThreshold = GAME_SETTINGS.streak.threshold,
+  streakBonusSeconds = GAME_SETTINGS.streak.bonusSeconds,
   isDanger,
   isExploded,
   defuseStamp,
 }: BombVisualProps) {
   const formattedTime = Math.max(0, timeLeft).toFixed(2).padStart(5, '0');
   const fusePercent = Math.max(0, Math.min(100, (timeLeft / maxSeconds) * 100));
+  const isPerfectStreakActive = perfectStreak >= streakThreshold;
 
   return (
     <>
@@ -78,11 +85,30 @@ export function BombVisual({
             </div>
           </div>
 
-          <span
-            className={`rounded-md border px-2.5 py-1 font-mono text-xs font-bold tracking-wider ${TIER_BADGE[tier]}`}
-          >
-            {tier}
-          </span>
+          <div className="flex items-center gap-2">
+            {perfectStreak > 0 && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs font-bold tracking-wider ${
+                  isPerfectStreakActive
+                    ? 'border-cyan-400/70 bg-cyan-400/15 text-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.35)]'
+                    : 'border-zinc-700 bg-zinc-900 text-zinc-300'
+                }`}
+              >
+                <Zap
+                  className={`size-3.5 ${isPerfectStreakActive ? 'text-cyan-300' : 'text-amber-400'}`}
+                />
+                {isPerfectStreakActive
+                  ? `PERFECT STREAK x${perfectStreak} (+${streakBonusSeconds.toFixed(1)}s)`
+                  : `STREAK x${perfectStreak}`}
+              </span>
+            )}
+
+            <span
+              className={`rounded-md border px-2.5 py-1 font-mono text-xs font-bold tracking-wider ${TIER_BADGE[tier]}`}
+            >
+              {tier}
+            </span>
+          </div>
         </div>
 
         <div className="relative my-4 flex flex-col items-center justify-center rounded-xl border border-zinc-800/90 bg-black/80 px-6 py-5">
@@ -107,9 +133,20 @@ export function BombVisual({
               key={defuseStamp.key}
               className="pointer-events-none absolute inset-0 flex items-center justify-center"
             >
-              <div className="animate-defused-stamp flex items-center gap-2 rounded-xl border-2 border-emerald-400 bg-emerald-950/95 px-5 py-2.5 font-mono text-xl sm:text-2xl font-black tracking-wider text-emerald-300 shadow-[0_0_30px_rgba(16,185,129,0.55)]">
-                <ShieldCheck className="size-6 text-emerald-400" />
-                <span>DEFUSED! +{defuseStamp.bonus.toFixed(1)}s</span>
+              <div className="animate-defused-stamp flex flex-col items-center gap-1 rounded-xl border-2 border-emerald-400 bg-emerald-950/95 px-5 py-2.5 font-mono shadow-[0_0_30px_rgba(16,185,129,0.55)]">
+                <div className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider text-emerald-300">
+                  <ShieldCheck className="size-6 text-emerald-400" />
+                  <span>
+                    DEFUSED! +{(defuseStamp.bonus + (defuseStamp.streakBonus ?? 0)).toFixed(1)}s
+                  </span>
+                </div>
+                {defuseStamp.streakBonus && defuseStamp.streakBonus > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold tracking-widest text-cyan-300">
+                    <Zap className="size-3.5" />
+                    PERFECT STREAK x{defuseStamp.streakCount} (+{defuseStamp.streakBonus.toFixed(1)}
+                    s BONUS)
+                  </span>
+                )}
               </div>
             </div>
           )}

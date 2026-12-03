@@ -173,6 +173,69 @@ export class SoundManager {
     });
   }
 
+  public playPerfectStreakChime(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Higher-pitched sparkling celebratory arpeggio: E5, G#5, B5, E6, G#6
+    const notes = [659.25, 830.61, 987.77, 1318.51, 1661.22];
+
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.048;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.16, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.3);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(start);
+      osc.stop(start + 0.32);
+    });
+  }
+
+  public playNewLeaderFanfare(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Triumph fanfare: C5 -> E5 -> G5 -> C6 (held bright chord)
+    const sequence = [
+      { freq: 523.25, offset: 0, dur: 0.14 },
+      { freq: 659.25, offset: 0.11, dur: 0.14 },
+      { freq: 783.99, offset: 0.22, dur: 0.16 },
+      { freq: 1046.5, offset: 0.34, dur: 0.55 },
+      { freq: 1318.51, offset: 0.34, dur: 0.55 },
+      { freq: 1567.98, offset: 0.34, dur: 0.55 },
+    ];
+
+    sequence.forEach(({ freq, offset, dur }) => {
+      const start = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.14, start + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(start);
+      osc.stop(start + dur + 0.03);
+    });
+  }
+
   public playCountdownBeep(go = false): void {
     const ctx = this.getContext();
     if (!ctx) return;
