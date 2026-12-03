@@ -335,35 +335,35 @@ export function TypingDisplay({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Speed</p>
-          <p className="mt-0.5 font-mono text-2xl font-bold text-amber-400">
+        <div className="spark-card rounded-2xl px-4 py-3">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-slate-400">Speed</p>
+          <p className="mt-0.5 font-mono text-2xl font-bold text-[#f9ae62]">
             {stats.wpm.toFixed(1)}
-            <span className="ml-1 text-xs font-medium text-zinc-400">WPM</span>
+            <span className="ml-1 text-xs font-medium text-slate-400">WPM</span>
           </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Accuracy</p>
+        <div className="spark-card rounded-2xl px-4 py-3">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-slate-400">Accuracy</p>
           <p
             className={`mt-0.5 font-mono text-2xl font-bold ${
               stats.accuracy >= 95
                 ? 'text-emerald-400'
                 : stats.accuracy >= 85
-                  ? 'text-amber-400'
-                  : 'text-red-400'
+                  ? 'text-[#f9ae62]'
+                  : 'text-rose-400'
             }`}
           >
             {stats.accuracy.toFixed(1)}
-            <span className="ml-0.5 text-xs font-medium text-zinc-400">%</span>
+            <span className="ml-0.5 text-xs font-medium text-slate-400">%</span>
           </p>
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Progress</p>
-          <p className="mt-0.5 font-mono text-2xl font-bold text-zinc-100">
+        <div className="spark-card rounded-2xl px-4 py-3">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-slate-400">Progress</p>
+          <p className="mt-0.5 font-mono text-2xl font-bold text-white">
             {stats.progress}
-            <span className="ml-0.5 text-xs font-medium text-zinc-400">%</span>
+            <span className="ml-0.5 text-xs font-medium text-slate-400">%</span>
           </p>
         </div>
       </div>
@@ -372,14 +372,14 @@ export function TypingDisplay({
         role="group"
         aria-label="Typing area"
         onClick={focusInput}
-        className={`relative cursor-text rounded-2xl border-2 p-6 sm:p-8 transition-colors duration-150 ${
+        className={`relative cursor-text rounded-3xl border-2 p-6 sm:p-8 transition-colors duration-150 backdrop-blur-md ${
           errorFlash
-            ? 'border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(239,68,68,0.28)]'
+            ? 'border-rose-500 bg-rose-950/40 shadow-[0_0_28px_rgba(244,63,94,0.35)]'
             : isCompleted
-              ? 'border-emerald-500/70 bg-emerald-950/20'
+              ? 'border-emerald-400/70 bg-emerald-950/25'
               : isFocused
-                ? 'border-amber-400/60 bg-zinc-900/80'
-                : 'border-zinc-800 bg-zinc-900/60'
+                ? 'border-[#4d84f5]/75 bg-[#001c46]/85 shadow-[0_0_32px_rgba(0,80,240,0.28)]'
+                : 'border-[#4d84f5]/25 bg-[#001638]/75'
         }`}
       >
         <input
@@ -415,17 +415,17 @@ export function TypingDisplay({
               const isPartial = cluster.start < cursor && cursor < cluster.end;
               const isCurrent = cluster.start === cursor;
 
-              let className = 'text-zinc-500';
+              let className = 'text-slate-400/80';
               if (isTyped) {
-                className = 'text-emerald-400';
+                className = 'text-emerald-300';
               } else if (isPartial) {
                 className = errorFlash
-                  ? 'rounded-xs bg-red-500/35 text-red-200 border-b-2 border-red-400'
-                  : 'rounded-xs bg-amber-400/15 text-emerald-300 border-b-2 border-amber-400';
+                  ? 'rounded-xs bg-rose-500/35 text-rose-200 border-b-2 border-rose-400'
+                  : 'rounded-xs bg-[#f68b1f]/25 text-emerald-200 border-b-2 border-[#f68b1f]';
               } else if (isCurrent) {
                 className = errorFlash
-                  ? 'rounded-xs bg-red-500/35 text-red-200 border-b-2 border-red-400'
-                  : 'rounded-xs bg-zinc-800 text-zinc-50 border-b-2 border-amber-400';
+                  ? 'rounded-xs bg-rose-500/35 text-rose-200 border-b-2 border-rose-400'
+                  : 'rounded-xs bg-[#0050f0]/40 text-white border-b-2 border-[#f68b1f]';
               }
 
               const displayChar = cluster.segment === ' ' && isCurrent ? '\u00A0' : cluster.segment;

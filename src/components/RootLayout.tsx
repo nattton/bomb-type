@@ -1,30 +1,46 @@
 import { Link, Outlet } from '@tanstack/react-router';
-import { Bomb, ShieldAlert, Trophy } from 'lucide-react';
+import { Bomb, ShieldAlert, Sparkles, Trophy } from 'lucide-react';
 
 export function RootLayout() {
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100">
-      <header className="sticky top-0 z-20 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
-          <Link
-            to="/"
-            className="flex items-center gap-2.5 font-mono text-sm font-bold tracking-wider text-amber-400"
-          >
-            <Bomb className="size-5 text-red-500" />
-            <span>BOMB TYPE</span>
-            <span className="hidden rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 sm:inline">
-              OFFICE EDITION
-            </span>
+    <div className="relative min-h-screen flex flex-col overflow-x-hidden text-slate-50">
+      {/* Ambient ttb spark x Sparktopia EDM floating gradient blobs */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="animate-spark-blob absolute -top-28 -left-24 size-[420px] rounded-full bg-[#0050f0]/25 blur-[110px]" />
+        <div className="animate-spark-blob-delayed absolute top-1/4 -right-24 size-[380px] rounded-full bg-[#f68b1f]/20 blur-[110px]" />
+        <div className="animate-spark-blob absolute -bottom-32 left-1/3 size-[440px] rounded-full bg-[#4d84f5]/20 blur-[120px]" />
+      </div>
+
+      <header className="sticky top-0 z-20 border-b border-[#4d84f5]/20 bg-[#001433]/80 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
+          <Link to="/" className="flex items-center gap-3 group">
+            <div className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-[#0050f0] via-[#4d84f5] to-[#f68b1f] text-white shadow-[0_0_20px_rgba(0,80,240,0.55)]">
+              <Bomb className="size-4" />
+            </div>
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-sm font-black tracking-wider text-white">
+                  BOMB TYPE
+                </span>
+                <span className="hidden items-center gap-1 rounded-full border border-[#f68b1f]/50 bg-[#f68b1f]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-[#f9ae62] sm:inline-flex">
+                  <Sparkles className="size-3" />
+                  Sparktopia EDM Party 2026
+                </span>
+              </div>
+              <span className="text-[10px] font-medium tracking-wide text-[#4d84f5]">
+                ttb spark · Office Edition
+              </span>
+            </div>
           </Link>
 
-          <nav className="flex items-center gap-1" aria-label="Main navigation">
+          <nav className="flex items-center gap-1.5" aria-label="Main navigation">
             <Link
               to="/"
               activeOptions={{ exact: true }}
-              className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold text-slate-300 transition hover:bg-[#002d63]/70 hover:text-white"
               activeProps={{
                 className:
-                  'flex items-center gap-1.5 rounded-md bg-zinc-800 px-3 py-1.5 text-sm font-medium text-amber-400',
+                  'flex items-center gap-1.5 rounded-full bg-[#0050f0] px-3.5 py-1.5 text-sm font-semibold text-white shadow-[0_0_18px_rgba(0,80,240,0.5)]',
               }}
             >
               <Bomb className="size-4" />
@@ -33,10 +49,10 @@ export function RootLayout() {
 
             <Link
               to="/leaderboard"
-              className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold text-slate-300 transition hover:bg-[#002d63]/70 hover:text-white"
               activeProps={{
                 className:
-                  'flex items-center gap-1.5 rounded-md bg-zinc-800 px-3 py-1.5 text-sm font-medium text-amber-400',
+                  'flex items-center gap-1.5 rounded-full bg-[#0050f0] px-3.5 py-1.5 text-sm font-semibold text-white shadow-[0_0_18px_rgba(0,80,240,0.5)]',
               }}
             >
               <Trophy className="size-4" />
@@ -45,10 +61,10 @@ export function RootLayout() {
 
             <Link
               to="/admin"
-              className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold text-slate-300 transition hover:bg-[#002d63]/70 hover:text-white"
               activeProps={{
                 className:
-                  'flex items-center gap-1.5 rounded-md bg-zinc-800 px-3 py-1.5 text-sm font-medium text-amber-400',
+                  'flex items-center gap-1.5 rounded-full bg-[#0050f0] px-3.5 py-1.5 text-sm font-semibold text-white shadow-[0_0_18px_rgba(0,80,240,0.5)]',
               }}
             >
               <ShieldAlert className="size-4" />

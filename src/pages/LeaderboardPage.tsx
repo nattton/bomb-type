@@ -80,26 +80,24 @@ function PlayerLeaderboardPanel({
   const topPlayers = entries.slice(0, 10);
 
   return (
-    <section
-      className={`rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 ${className}`}
-    >
+    <section className={`spark-card rounded-3xl p-5 sm:p-6 ${className}`}>
       <div className="mb-5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <Trophy className="size-6 text-amber-400 shrink-0" />
-          <h2 className="text-lg sm:text-xl font-bold text-zinc-50">{title}</h2>
+          <Trophy className="size-6 text-[#f9ae62] shrink-0" />
+          <h2 className="text-lg sm:text-xl font-bold text-white">{title}</h2>
         </div>
-        <span className="font-mono text-xs text-zinc-500">{subtitle}</span>
+        <span className="font-mono text-xs text-slate-400">{subtitle}</span>
       </div>
 
       {isLoading ? (
-        <p className="py-12 text-center font-mono text-sm text-zinc-500">
+        <p className="py-12 text-center font-mono text-sm text-slate-400">
           Loading live rankings...
         </p>
       ) : topPlayers.length === 0 ? (
         <div className="py-14 text-center space-y-2">
-          <Bomb className="mx-auto size-10 text-zinc-700" />
-          <p className="font-mono text-sm text-zinc-400">No scores recorded yet.</p>
-          <p className="text-xs text-zinc-500">Defuse a bomb on the Game screen to claim #1!</p>
+          <Bomb className="mx-auto size-10 text-[#4d84f5]/50" />
+          <p className="font-mono text-sm text-slate-300">No scores recorded yet.</p>
+          <p className="text-xs text-slate-400">Defuse a bomb on the Game screen to claim #1!</p>
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -108,17 +106,17 @@ function PlayerLeaderboardPanel({
             const isTopThree = rank <= 3;
             const rowHighlight =
               rank === 1
-                ? 'border-amber-400/40 bg-amber-400/10'
+                ? 'border-[#f68b1f]/60 bg-gradient-to-r from-[#f68b1f]/20 to-[#0050f0]/20 shadow-[0_0_24px_rgba(246,139,31,0.18)]'
                 : rank === 2
-                  ? 'border-zinc-400/30 bg-zinc-800/60'
+                  ? 'border-[#4d84f5]/50 bg-[#0050f0]/15'
                   : rank === 3
-                    ? 'border-orange-400/30 bg-orange-500/10'
-                    : 'border-zinc-800/80 bg-zinc-950/60';
+                    ? 'border-[#f9ae62]/40 bg-[#f68b1f]/10'
+                    : 'border-[#4d84f5]/20 bg-[#00122e]/65';
 
             return (
               <div
                 key={entry.id}
-                className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 transition ${rowHighlight}`}
+                className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 transition ${rowHighlight}`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <RankBadge rank={rank} />
@@ -126,16 +124,16 @@ function PlayerLeaderboardPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`truncate font-bold ${
-                          isTopThree ? 'text-base sm:text-lg text-zinc-50' : 'text-zinc-100'
+                          isTopThree ? 'text-base sm:text-lg text-white' : 'text-slate-100'
                         }`}
                       >
                         {entry.name}
                       </span>
-                      <span className="rounded-md border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-xs font-medium text-zinc-300">
+                      <span className="rounded-full border border-[#4d84f5]/35 bg-[#002d63]/80 px-2.5 py-0.5 text-xs font-medium text-blue-100">
                         {entry.squad}
                       </span>
                       {showLangBadge && (
-                        <span className="rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-300">
+                        <span className="rounded-full border border-[#4d84f5]/25 bg-[#00122e] px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
                           {entry.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
                         </span>
                       )}
@@ -145,19 +143,19 @@ function PlayerLeaderboardPanel({
 
                 <div className="flex items-center gap-4 shrink-0">
                   <div className="text-right">
-                    <p className="font-mono text-xl sm:text-2xl font-black leading-none text-amber-400 tabular-nums">
+                    <p className="font-mono text-xl sm:text-2xl font-black leading-none text-[#f9ae62] tabular-nums">
                       {entry.bombs_defused}
                     </p>
-                    <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
                       Bombs
                     </p>
                   </div>
 
                   <div className="w-14 text-right">
-                    <p className="font-mono text-base sm:text-lg font-bold leading-none text-zinc-100 tabular-nums">
+                    <p className="font-mono text-base sm:text-lg font-bold leading-none text-white tabular-nums">
                       {entry.wpm.toFixed(1)}
                     </p>
-                    <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
                       WPM
                     </p>
                   </div>
@@ -329,35 +327,37 @@ export function LeaderboardPage() {
   return (
     <div className="space-y-6">
       {/* Header Bar optimized for Tablet / TV */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/70 px-6 py-5">
+      <div className="spark-card flex flex-wrap items-center justify-between gap-4 rounded-3xl px-6 py-5">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="relative flex size-2.5">
               <span
                 className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                  usingOfflineCache ? 'bg-amber-400' : 'animate-ping bg-emerald-400'
+                  usingOfflineCache ? 'bg-[#f68b1f]' : 'animate-ping bg-emerald-400'
                 }`}
               />
               <span
                 className={`relative inline-flex size-2.5 rounded-full ${
-                  usingOfflineCache ? 'bg-amber-400' : 'bg-emerald-400'
+                  usingOfflineCache ? 'bg-[#f68b1f]' : 'bg-emerald-400'
                 }`}
               />
             </span>
-            <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-amber-400">
-              {usingOfflineCache ? 'OFFLINE CACHE · RECONNECTING' : 'LIVE DISPLAY · AUTO 3S'}
+            <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#f9ae62]">
+              {usingOfflineCache
+                ? 'OFFLINE CACHE · RECONNECTING'
+                : 'SPARKTOPIA EDM PARTY 2026 · LIVE 3S'}
             </p>
           </div>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight text-zinc-50">
+          <h1 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight text-white">
             BOMB TYPE Leaderboard
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div
             role="tablist"
             aria-label="Filter leaderboard by language"
-            className="flex rounded-xl border border-zinc-800 bg-zinc-950 p-1"
+            className="flex rounded-full border border-[#4d84f5]/30 bg-[#00122e]/85 p-1"
           >
             {LANG_FILTERS.map((filter) => (
               <button
@@ -366,10 +366,10 @@ export function LeaderboardPage() {
                 role="tab"
                 aria-selected={lang === filter.value}
                 onClick={() => setLang(filter.value)}
-                className={`rounded-lg px-4 py-2 text-sm font-bold transition ${
+                className={`rounded-full px-4 py-2 text-sm font-bold transition ${
                   lang === filter.value
-                    ? 'bg-amber-400 text-zinc-950 shadow'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-[#0050f0] text-white shadow-[0_0_18px_rgba(0,80,240,0.45)]'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 {filter.label}
@@ -383,10 +383,10 @@ export function LeaderboardPage() {
               prevLeadersRef.current = { th: undefined, en: undefined };
               setBestOnly((prev) => !prev);
             }}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+            className={`flex items-center gap-1.5 rounded-full border px-3.5 py-2.5 text-xs font-bold transition ${
               bestOnly
-                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
+                : 'border-[#4d84f5]/30 bg-[#00122e]/85 text-slate-300 hover:border-[#4d84f5] hover:text-white'
             }`}
             title="Show only each player's personal best run per language"
           >
@@ -397,10 +397,10 @@ export function LeaderboardPage() {
           <button
             type="button"
             onClick={handleToggleFanfare}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+            className={`flex items-center gap-1.5 rounded-full border px-3.5 py-2.5 text-xs font-bold transition ${
               fanfareEnabled
-                ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
-                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                ? 'border-[#f68b1f]/60 bg-[#f68b1f]/20 text-[#f9ae62]'
+                : 'border-[#4d84f5]/30 bg-[#00122e]/85 text-slate-300 hover:border-[#4d84f5] hover:text-white'
             }`}
             title="Play fanfare sound when a new #1 takes the lead"
           >
@@ -412,9 +412,9 @@ export function LeaderboardPage() {
             type="button"
             onClick={handleRefresh}
             aria-label="Refresh leaderboard"
-            className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+            className="flex items-center gap-1.5 rounded-full border border-[#4d84f5]/30 bg-[#00122e]/85 px-3.5 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-[#4d84f5] hover:text-white"
           >
-            <RefreshCw className={`size-4 ${isFetchingAny ? 'animate-spin text-amber-400' : ''}`} />
+            <RefreshCw className={`size-4 ${isFetchingAny ? 'animate-spin text-[#f9ae62]' : ''}`} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
@@ -509,7 +509,7 @@ export function LeaderboardPage() {
           </div>
 
           {/* Combined Top Squads across TH + EN */}
-          <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
+          <section className="spark-card rounded-3xl p-5 sm:p-6">
             <div className="mb-5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Users className="size-6 text-emerald-400" />
@@ -602,7 +602,7 @@ export function LeaderboardPage() {
           />
 
           {/* Side Panel: Top Squads for selected language */}
-          <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
+          <section className="spark-card rounded-3xl p-5 sm:p-6">
             <div className="mb-5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Users className="size-6 text-emerald-400" />

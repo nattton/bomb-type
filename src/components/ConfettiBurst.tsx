@@ -19,13 +19,13 @@ interface Particle {
 }
 
 const COLORS = [
-  '#fbbf24', // amber-400
-  '#34d399', // emerald-400
-  '#22d3ee', // cyan-400
-  '#f472b6', // pink-400
-  '#fb923c', // orange-400
-  '#a78bfa', // violet-400
-  '#fde047', // yellow-300
+  '#0050f0', // ttb blue
+  '#4d84f5', // ttb sky blue
+  '#f68b1f', // ttb spark orange
+  '#f9ae62', // ttb warm amber
+  '#22d3ee', // edm neon cyan
+  '#34d399', // emerald
+  '#ffffff', // pure white spark
 ];
 
 export function ConfettiBurst({ triggerKey, durationMs = 4500 }: ConfettiBurstProps) {

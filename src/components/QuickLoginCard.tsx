@@ -1,4 +1,4 @@
-import { Bomb, Play } from 'lucide-react';
+import { Bomb, Play, Sparkles } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { playerInfoSchema, type Lang } from '../shared/schemas';
 
@@ -25,37 +25,43 @@ export function QuickLoginCard({ onLogin }: QuickLoginCardProps) {
   }
 
   return (
-    <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center">
-      <section className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/80 p-6 sm:p-8 shadow-2xl">
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex size-12 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
-            <Bomb className="size-6" />
+    <div className="mx-auto flex min-h-[72vh] max-w-md items-center justify-center">
+      <section className="spark-card w-full rounded-3xl p-7 sm:p-8">
+        <div className="mb-6 space-y-3 text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#f68b1f]/50 bg-[#f68b1f]/15 px-3.5 py-1 font-mono text-[11px] font-bold uppercase tracking-widest text-[#f9ae62]">
+            <Sparkles className="size-3.5" />
+            Sparktopia EDM Party 2026
           </div>
+
+          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0050f0] via-[#4d84f5] to-[#f68b1f] text-white shadow-[0_0_28px_rgba(0,80,240,0.55)]">
+            <Bomb className="size-7" />
+          </div>
+
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-widest text-amber-400">
-              Quick Sign In
+            <h1 className="text-2xl font-extrabold tracking-tight text-white">BOMB TYPE</h1>
+            <p className="mt-0.5 text-xs font-medium tracking-wide text-[#4d84f5]">
+              ttb spark · Quick Player Sign In
             </p>
-            <h1 className="text-xl font-bold tracking-tight text-zinc-50">
-              BOMB TYPE: Office Edition
-            </h1>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">Name</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Name
+            </span>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Your nickname"
               autoFocus
-              className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none"
+              className="w-full rounded-2xl border border-[#4d84f5]/30 bg-[#00122e]/80 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#4d84f5] focus:ring-2 focus:ring-[#0050f0]/40 focus:outline-none"
             />
           </label>
 
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
               Squad
             </span>
             <input
@@ -63,22 +69,22 @@ export function QuickLoginCard({ onLogin }: QuickLoginCardProps) {
               value={squad}
               onChange={(e) => setSquad(e.target.value)}
               placeholder="Your squad name"
-              className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none"
+              className="w-full rounded-2xl border border-[#4d84f5]/30 bg-[#00122e]/80 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#4d84f5] focus:ring-2 focus:ring-[#0050f0]/40 focus:outline-none"
             />
           </label>
 
           <fieldset className="space-y-1.5">
-            <legend className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+            <legend className="text-xs font-semibold uppercase tracking-wider text-slate-300">
               Typing Language
             </legend>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => setLang('th')}
-                className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                className={`rounded-full border px-3 py-2.5 text-sm font-bold transition ${
                   lang === 'th'
-                    ? 'border-amber-400 bg-amber-400/15 text-amber-300'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    ? 'border-[#4d84f5] bg-[#0050f0] text-white shadow-[0_0_20px_rgba(0,80,240,0.45)]'
+                    : 'border-[#4d84f5]/25 bg-[#00122e]/70 text-slate-300 hover:border-[#4d84f5]/60 hover:text-white'
                 }`}
               >
                 🇹🇭 ภาษาไทย (TH)
@@ -86,10 +92,10 @@ export function QuickLoginCard({ onLogin }: QuickLoginCardProps) {
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                className={`rounded-full border px-3 py-2.5 text-sm font-bold transition ${
                   lang === 'en'
-                    ? 'border-amber-400 bg-amber-400/15 text-amber-300'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    ? 'border-[#4d84f5] bg-[#0050f0] text-white shadow-[0_0_20px_rgba(0,80,240,0.45)]'
+                    : 'border-[#4d84f5]/25 bg-[#00122e]/70 text-slate-300 hover:border-[#4d84f5]/60 hover:text-white'
                 }`}
               >
                 🇺🇸 English (EN)
@@ -98,14 +104,14 @@ export function QuickLoginCard({ onLogin }: QuickLoginCardProps) {
           </fieldset>
 
           {error && (
-            <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-sm text-red-300">
+            <p className="rounded-2xl border border-red-400/50 bg-red-500/15 px-3.5 py-2 text-sm text-red-200">
               {error}
             </p>
           )}
 
           <button
             type="submit"
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-zinc-950 transition hover:bg-amber-300"
+            className="spark-pill-btn mt-2 flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-extrabold text-white transition"
           >
             <Play className="size-4 fill-current" />
             Start Defusing

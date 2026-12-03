@@ -17,9 +17,9 @@ interface BombVisualProps {
 }
 
 const TIER_BADGE: Record<PhraseTier, string> = {
-  EASY: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  MEDIUM: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-  BOSS: 'border-red-500/40 bg-red-500/10 text-red-300',
+  EASY: 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200',
+  MEDIUM: 'border-[#f68b1f]/60 bg-[#f68b1f]/20 text-[#f9ae62]',
+  BOSS: 'border-rose-400/60 bg-rose-500/20 text-rose-200',
 };
 
 export function BombVisual({
@@ -56,30 +56,30 @@ export function BombVisual({
       )}
 
       <section
-        className={`relative overflow-hidden rounded-2xl border-2 px-6 py-5 transition-colors duration-150 ${
+        className={`relative overflow-hidden rounded-3xl border-2 px-6 py-5 transition-colors duration-150 backdrop-blur-md ${
           isExploded
             ? 'border-red-500 bg-red-950/60 shadow-[0_0_50px_rgba(239,68,68,0.5)]'
             : isDanger
-              ? 'border-red-500/90 bg-zinc-950 shadow-[0_0_36px_rgba(239,68,68,0.35)]'
-              : 'border-zinc-800 bg-zinc-950/90 shadow-xl'
+              ? 'border-[#f68b1f] bg-[#001638]/90 shadow-[0_0_40px_rgba(246,139,31,0.4)]'
+              : 'border-[#4d84f5]/30 bg-[#001c46]/80 shadow-[0_20px_50px_-20px_rgba(0,10,30,0.8)]'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
-              className={`flex size-9 items-center justify-center rounded-lg border ${
+              className={`flex size-9 items-center justify-center rounded-full border ${
                 isExploded || isDanger
-                  ? 'border-red-500/50 bg-red-500/20 text-red-400 animate-pulse'
-                  : 'border-zinc-700 bg-zinc-900 text-red-400'
+                  ? 'border-[#f68b1f]/60 bg-[#f68b1f]/20 text-[#f9ae62] animate-pulse'
+                  : 'border-[#4d84f5]/40 bg-[#0050f0]/20 text-[#4d84f5]'
               }`}
             >
               {isExploded ? <Flame className="size-5" /> : <Bomb className="size-5" />}
             </div>
             <div>
-              <p className="font-mono text-xs font-bold uppercase tracking-widest text-zinc-400">
+              <p className="font-mono text-xs font-bold uppercase tracking-widest text-slate-300">
                 BOMB #{bombNumber}
               </p>
-              <p className="font-mono text-[11px] text-zinc-500">
+              <p className="font-mono text-[11px] text-slate-400">
                 Defuse reward: +{bonusSeconds.toFixed(1)}s
               </p>
             </div>
@@ -88,14 +88,14 @@ export function BombVisual({
           <div className="flex items-center gap-2">
             {perfectStreak > 0 && (
               <span
-                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs font-bold tracking-wider ${
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 font-mono text-xs font-bold tracking-wider ${
                   isPerfectStreakActive
-                    ? 'border-cyan-400/70 bg-cyan-400/15 text-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.35)]'
-                    : 'border-zinc-700 bg-zinc-900 text-zinc-300'
+                    ? 'border-cyan-300/70 bg-cyan-400/20 text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.4)]'
+                    : 'border-[#4d84f5]/40 bg-[#002d63]/80 text-slate-200'
                 }`}
               >
                 <Zap
-                  className={`size-3.5 ${isPerfectStreakActive ? 'text-cyan-300' : 'text-amber-400'}`}
+                  className={`size-3.5 ${isPerfectStreakActive ? 'text-cyan-300' : 'text-[#f9ae62]'}`}
                 />
                 {isPerfectStreakActive
                   ? `PERFECT STREAK x${perfectStreak} (+${streakBonusSeconds.toFixed(1)}s)`
@@ -104,27 +104,27 @@ export function BombVisual({
             )}
 
             <span
-              className={`rounded-md border px-2.5 py-1 font-mono text-xs font-bold tracking-wider ${TIER_BADGE[tier]}`}
+              className={`rounded-full border px-3 py-1 font-mono text-xs font-bold tracking-wider ${TIER_BADGE[tier]}`}
             >
               {tier}
             </span>
           </div>
         </div>
 
-        <div className="relative my-4 flex flex-col items-center justify-center rounded-xl border border-zinc-800/90 bg-black/80 px-6 py-5">
+        <div className="relative my-4 flex flex-col items-center justify-center rounded-2xl border border-[#4d84f5]/25 bg-[#000d24]/85 px-6 py-5">
           <div
             className={`font-mono text-6xl sm:text-7xl font-black tracking-tight tabular-nums select-none transition-transform ${
               isExploded
                 ? 'text-red-500 drop-shadow-[0_0_24px_rgba(239,68,68,0.95)]'
                 : isDanger
-                  ? 'text-red-500 drop-shadow-[0_0_20px_rgba(239,68,68,0.85)] animate-pulse'
-                  : 'text-red-500/95 drop-shadow-[0_0_12px_rgba(239,68,68,0.55)]'
+                  ? 'text-[#f68b1f] drop-shadow-[0_0_24px_rgba(246,139,31,0.9)] animate-pulse'
+                  : 'text-[#f9ae62] drop-shadow-[0_0_18px_rgba(246,139,31,0.55)]'
             }`}
           >
             {isExploded ? '00.00' : formattedTime}
           </div>
 
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.25em] text-red-400/70">
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.25em] text-[#4d84f5]">
             {isExploded ? 'DETONATED' : isDanger ? 'CRITICAL — DEFUSE NOW' : 'SECONDS REMAINING'}
           </p>
 
@@ -152,10 +152,12 @@ export function BombVisual({
           )}
         </div>
 
-        <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-900">
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#00122e]">
           <div
             className={`h-full rounded-full transition-[width] duration-75 ${
-              isDanger ? 'bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.9)]' : 'bg-amber-400'
+              isDanger
+                ? 'bg-gradient-to-r from-[#f68b1f] to-red-500 shadow-[0_0_12px_rgba(246,139,31,0.9)]'
+                : 'bg-gradient-to-r from-[#0050f0] via-[#4d84f5] to-[#f68b1f]'
             }`}
             style={{ width: `${fusePercent}%` }}
           />

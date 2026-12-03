@@ -352,16 +352,16 @@ export function AdminPage() {
     const isConfigured = sessionQuery.data?.configured !== false;
     return (
       <div className="mx-auto flex min-h-[65vh] max-w-md items-center justify-center">
-        <section className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/80 p-6 sm:p-8 shadow-2xl space-y-5">
+        <section className="spark-card w-full rounded-3xl p-6 sm:p-8 space-y-5">
           <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+            <div className="flex size-11 items-center justify-center rounded-full bg-gradient-to-br from-[#0050f0] to-[#f68b1f] text-white shadow-[0_0_20px_rgba(0,80,240,0.45)]">
               <Lock className="size-5" />
             </div>
             <div>
-              <p className="font-mono text-[11px] uppercase tracking-widest text-red-400">
-                Staff Access Only
+              <p className="font-mono text-[11px] uppercase tracking-widest text-[#f9ae62]">
+                Sparktopia EDM Party 2026 · Staff
               </p>
-              <h1 className="text-xl font-bold tracking-tight text-zinc-50">Admin Login</h1>
+              <h1 className="text-xl font-bold tracking-tight text-white">Admin Login</h1>
             </div>
           </div>
 
@@ -399,7 +399,7 @@ export function AdminPage() {
             <button
               type="submit"
               disabled={loginMutation.isPending || !isConfigured}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50"
+              className="spark-pill-btn flex w-full items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-bold text-white transition disabled:opacity-50"
             >
               <Lock className="size-4" />
               {loginMutation.isPending ? 'Verifying...' : 'Unlock Admin Panel'}
@@ -414,9 +414,11 @@ export function AdminPage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-red-400">Staff Panel</p>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-zinc-50">
-            <ShieldAlert className="size-6 text-red-400" />
+          <p className="font-mono text-xs uppercase tracking-widest text-[#f9ae62]">
+            Sparktopia EDM Party 2026 · Staff Panel
+          </p>
+          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-white">
+            <ShieldAlert className="size-6 text-[#4d84f5]" />
             Admin Control
           </h1>
         </div>
@@ -460,7 +462,7 @@ export function AdminPage() {
       )}
 
       {/* Live Timer & Difficulty Controls (D1) */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 space-y-4">
+      <section className="spark-card rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <SlidersHorizontal className="size-5 text-amber-400" />
@@ -663,7 +665,7 @@ export function AdminPage() {
       </section>
 
       {/* Phrase Manager */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 space-y-4">
+      <section className="spark-card rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-zinc-100">Custom Phrase Manager (D1)</h2>
@@ -775,7 +777,7 @@ export function AdminPage() {
       </section>
 
       {/* Leaderboard Manager */}
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6 space-y-4">
+      <section className="spark-card rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-zinc-100">Leaderboard Manager</h2>
