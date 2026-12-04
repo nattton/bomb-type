@@ -579,7 +579,7 @@ export function AdminPhraseManager({ enabled, onAuthError }: AdminPhraseManagerP
           </div>
         )}
 
-        <div className="max-h-[520px] divide-y divide-[#4d84f5]/15 overflow-y-auto">
+        <div className="divide-y divide-[#4d84f5]/15">
           {phrasesQuery.isLoading ? (
             <p className="p-6 text-center font-mono text-sm text-slate-400">Loading phrases...</p>
           ) : phrasesQuery.isError ? (
