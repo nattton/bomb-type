@@ -36,6 +36,7 @@ function loadCachedSnapshot(): LeaderboardSnapshot | null {
 export function useLeaderboardSocket() {
   const [snapshot, setSnapshot] = useState<LeaderboardSnapshot | null>(() => loadCachedSnapshot());
   const [status, setStatus] = useState<SocketStatus>('connecting');
+  const [showOfflineBanner, setShowOfflineBanner] = useState(false);
   const [hasReceivedLive, setHasReceivedLive] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -59,16 +60,23 @@ export function useLeaderboardSocket() {
     if (disposedRef.current || typeof window === 'undefined') return;
 
     clearTimers();
-    if (wsRef.current) {
+    const prevWs = wsRef.current;
+    wsRef.current = null;
+    if (prevWs) {
+      prevWs.onopen = null;
+      prevWs.onmessage = null;
+      prevWs.onerror = null;
+      prevWs.onclose = null;
       try {
-        wsRef.current.close();
+        prevWs.close();
       } catch {
         // Ignore
       }
-      wsRef.current = null;
     }
 
-    setStatus(attemptRef.current === 0 ? 'connecting' : 'reconnecting');
+    if (attemptRef.current === 0) {
+      setStatus('connecting');
+    }
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/api/leaderboard/ws`;
@@ -76,21 +84,23 @@ export function useLeaderboardSocket() {
     wsRef.current = ws;
 
     ws.onopen = () => {
-      if (disposedRef.current) {
+      if (disposedRef.current || wsRef.current !== ws) {
         ws.close();
         return;
       }
       attemptRef.current = 0;
       setStatus('connected');
+      setShowOfflineBanner(false);
 
       pingTimerRef.current = window.setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
           ws.send('ping');
         }
       }, 30_000);
     };
 
     ws.onmessage = (event) => {
+      if (disposedRef.current || wsRef.current !== ws) return;
       if (typeof event.data !== 'string' || event.data === 'pong') return;
       try {
         const parsed = JSON.parse(event.data) as {
@@ -100,6 +110,7 @@ export function useLeaderboardSocket() {
         if (parsed.type === 'snapshot' && parsed.data) {
           setSnapshot(parsed.data);
           setHasReceivedLive(true);
+          setShowOfflineBanner(false);
           saveLeaderboardCache('all', parsed.data.best.all);
           saveLeaderboardCache('th', parsed.data.best.th);
           saveLeaderboardCache('en', parsed.data.best.en);
@@ -110,6 +121,7 @@ export function useLeaderboardSocket() {
     };
 
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       try {
         ws.close();
       } catch {
@@ -118,11 +130,15 @@ export function useLeaderboardSocket() {
     };
 
     ws.onclose = () => {
-      if (disposedRef.current) return;
+      if (disposedRef.current || wsRef.current !== ws) return;
+      wsRef.current = null;
       clearTimers();
       setStatus('reconnecting');
-      const delayMs = Math.min(10_000, 1000 * Math.pow(2, attemptRef.current));
       attemptRef.current += 1;
+      if (attemptRef.current >= 2) {
+        setShowOfflineBanner(true);
+      }
+      const delayMs = Math.min(10_000, 1000 * Math.pow(2, attemptRef.current - 1));
       reconnectTimerRef.current = window.setTimeout(() => {
         connect();
       }, delayMs);
@@ -136,13 +152,18 @@ export function useLeaderboardSocket() {
     return () => {
       disposedRef.current = true;
       clearTimers();
-      if (wsRef.current) {
+      const ws = wsRef.current;
+      wsRef.current = null;
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
         try {
-          wsRef.current.close();
+          ws.close();
         } catch {
           // Ignore
         }
-        wsRef.current = null;
       }
     };
   }, [connect, clearTimers]);
@@ -162,7 +183,7 @@ export function useLeaderboardSocket() {
     status,
     isLoading: !snapshot && status === 'connecting',
     isConnected: status === 'connected',
-    usingOfflineCache: status === 'reconnecting' && snapshot !== null,
+    usingOfflineCache: showOfflineBanner && snapshot !== null,
     hasReceivedLive,
     requestRefresh,
   };
