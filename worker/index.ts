@@ -14,7 +14,6 @@ import {
   type LeaderboardEntry,
   type LiveGameSettings,
   type Phrase,
-  type SquadStat,
 } from '../src/shared/schemas';
 import {
   ADMIN_COOKIE_NAME,
@@ -24,12 +23,27 @@ import {
   timingSafeEqualStrings,
   verifyAdminSession,
 } from './auth';
+import { LeaderboardHub } from './leaderboardHub';
+import { buildLeaderboardSnapshot, queryLeaderboardView } from './leaderboardQueries';
+
+export { LeaderboardHub };
 
 type WorkerBindings = {
   DB: D1Database;
+  LEADERBOARD_HUB: DurableObjectNamespace<LeaderboardHub>;
   ADMIN_PASSWORD?: string;
   ADMIN_SESSION_SECRET?: string;
 };
+
+async function notifyLeaderboardUpdate(env: WorkerBindings): Promise<void> {
+  try {
+    const snapshot = await buildLeaderboardSnapshot(env.DB);
+    const stub = env.LEADERBOARD_HUB.getByName('global');
+    await stub.broadcastSnapshot(snapshot);
+  } catch (err) {
+    console.error('Failed to broadcast leaderboard update:', err);
+  }
+}
 
 const app = new Hono<{ Bindings: WorkerBindings }>();
 
@@ -266,6 +280,16 @@ api.put('/settings', requireAdmin, async (c) => {
   return c.json({ settings: parsed.data });
 });
 
+api.get('/leaderboard/ws', async (c) => {
+  const upgradeHeader = c.req.header('Upgrade');
+  if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
+    return c.json({ error: 'Expected WebSocket Upgrade header' }, 426);
+  }
+
+  const stub = c.env.LEADERBOARD_HUB.getByName('global');
+  return stub.fetch(c.req.raw);
+});
+
 api.get('/leaderboard', async (c) => {
   const parsedLang = leaderboardLangFilterSchema.safeParse(c.req.query('lang') ?? 'all');
   if (!parsedLang.success) {
@@ -274,108 +298,8 @@ api.get('/leaderboard', async (c) => {
 
   const lang = parsedLang.data;
   const bestOnly = c.req.query('best') === 'true';
-  const db = c.env.DB;
-
-  const entriesResult = bestOnly
-    ? lang === 'all'
-      ? await db
-          .prepare(
-            `WITH ranked AS (
-               SELECT
-                 id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY LOWER(TRIM(name)), UPPER(TRIM(squad)), lang
-                   ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
-                 ) AS rn
-               FROM leaderboard
-             )
-             SELECT id, name, squad, lang, bombs_defused, wpm, accuracy, created_at
-             FROM ranked
-             WHERE rn = 1
-             ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
-             LIMIT 20`,
-          )
-          .all<LeaderboardEntry>()
-      : await db
-          .prepare(
-            `WITH ranked AS (
-               SELECT
-                 id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY LOWER(TRIM(name)), UPPER(TRIM(squad)), lang
-                   ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
-                 ) AS rn
-               FROM leaderboard
-               WHERE lang = ?
-             )
-             SELECT id, name, squad, lang, bombs_defused, wpm, accuracy, created_at
-             FROM ranked
-             WHERE rn = 1
-             ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
-             LIMIT 20`,
-          )
-          .bind(lang)
-          .all<LeaderboardEntry>()
-    : lang === 'all'
-      ? await db
-          .prepare(
-            `SELECT id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at
-             FROM leaderboard
-             ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
-             LIMIT 20`,
-          )
-          .all<LeaderboardEntry>()
-      : await db
-          .prepare(
-            `SELECT id, name, UPPER(TRIM(squad)) AS squad, lang, bombs_defused, wpm, accuracy, created_at
-             FROM leaderboard
-             WHERE lang = ?
-             ORDER BY bombs_defused DESC, wpm DESC, accuracy DESC, id ASC
-             LIMIT 20`,
-          )
-          .bind(lang)
-          .all<LeaderboardEntry>();
-
-  const squadsResult =
-    lang === 'all'
-      ? await db
-          .prepare(
-            `SELECT
-               UPPER(TRIM(squad)) AS squad,
-               SUM(bombs_defused) AS total_bombs_defused,
-               ROUND(AVG(wpm), 1) AS avg_wpm,
-               ROUND(AVG(accuracy), 1) AS avg_accuracy,
-               COUNT(*) AS player_count,
-               MAX(bombs_defused) AS best_bombs_defused
-             FROM leaderboard
-             GROUP BY UPPER(TRIM(squad))
-             ORDER BY total_bombs_defused DESC, avg_wpm DESC
-             LIMIT 10`,
-          )
-          .all<SquadStat>()
-      : await db
-          .prepare(
-            `SELECT
-               UPPER(TRIM(squad)) AS squad,
-               SUM(bombs_defused) AS total_bombs_defused,
-               ROUND(AVG(wpm), 1) AS avg_wpm,
-               ROUND(AVG(accuracy), 1) AS avg_accuracy,
-               COUNT(*) AS player_count,
-               MAX(bombs_defused) AS best_bombs_defused
-             FROM leaderboard
-             WHERE lang = ?
-             GROUP BY UPPER(TRIM(squad))
-             ORDER BY total_bombs_defused DESC, avg_wpm DESC
-             LIMIT 10`,
-          )
-          .bind(lang)
-          .all<SquadStat>();
-
-  return c.json({
-    lang,
-    entries: entriesResult.results ?? [],
-    top_squads: squadsResult.results ?? [],
-  });
+  const result = await queryLeaderboardView(c.env.DB, lang, bestOnly);
+  return c.json(result);
 });
 
 api.post('/leaderboard', async (c) => {
@@ -561,6 +485,9 @@ api.post('/leaderboard', async (c) => {
       .first<{ count: number }>(),
   ]);
 
+  // Broadcast fresh snapshot to all connected /leaderboard WebSockets
+  c.executionCtx.waitUntil(notifyLeaderboardUpdate(c.env));
+
   return c.json(
     {
       entry: inserted,
@@ -587,11 +514,14 @@ api.delete('/leaderboard/:id', requireAdmin, async (c) => {
     return c.json({ error: 'Leaderboard entry not found' }, 404);
   }
 
+  c.executionCtx.waitUntil(notifyLeaderboardUpdate(c.env));
+
   return c.json({ deleted: true, id });
 });
 
 api.delete('/leaderboard', requireAdmin, async (c) => {
   const result = await c.env.DB.prepare('DELETE FROM leaderboard').run();
+  c.executionCtx.waitUntil(notifyLeaderboardUpdate(c.env));
   return c.json({
     deleted: true,
     count: result.meta.changes ?? 0,

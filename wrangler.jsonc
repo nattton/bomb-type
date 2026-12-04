@@ -15,4 +15,18 @@
       "migrations_dir": "migrations",
     },
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LEADERBOARD_HUB",
+        "class_name": "LeaderboardHub",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["LeaderboardHub"],
+    },
+  ],
 }

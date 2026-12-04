@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import {
   Bomb,
   CloudOff,
@@ -14,16 +13,9 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { GAME_SETTINGS } from '../config/gameSettings';
 import { soundManager } from '../engine/SoundManager';
-import { fetchLeaderboard } from '../lib/api';
-import { loadLeaderboardCache, saveLeaderboardCache } from '../lib/offlineCache';
-import type {
-  Lang,
-  LeaderboardEntry,
-  LeaderboardLangFilter,
-  LeaderboardResponse,
-} from '../shared/schemas';
+import { useLeaderboardSocket } from '../hooks/useLeaderboardSocket';
+import type { Lang, LeaderboardEntry, LeaderboardLangFilter } from '../shared/schemas';
 
 const LANG_FILTERS: Array<{ value: LeaderboardLangFilter; label: string }> = [
   { value: 'all', label: 'All (TH + EN)' },
@@ -169,26 +161,6 @@ function PlayerLeaderboardPanel({
   );
 }
 
-async function fetchWithOfflineFallback(
-  lang: LeaderboardLangFilter,
-  bestOnly: boolean,
-  onOfflineChange: (offline: boolean) => void,
-): Promise<LeaderboardResponse> {
-  try {
-    const data = await fetchLeaderboard(lang, bestOnly);
-    saveLeaderboardCache(lang, data);
-    onOfflineChange(false);
-    return data;
-  } catch (err) {
-    const cached = loadLeaderboardCache(lang);
-    if (cached) {
-      onOfflineChange(true);
-      return cached;
-    }
-    throw err;
-  }
-}
-
 interface NewLeaderCelebration {
   key: number;
   lang: Lang;
@@ -211,7 +183,6 @@ export function LeaderboardPage() {
   const [lang, setLang] = useState<LeaderboardLangFilter>('all');
   const [bestOnly, setBestOnly] = useState(true);
   const [fanfareEnabled, setFanfareEnabled] = useState(false);
-  const [usingOfflineCache, setUsingOfflineCache] = useState(false);
   const [celebration, setCelebration] = useState<NewLeaderCelebration | null>(null);
 
   const prevLeadersRef = useRef<{ th: number | null | undefined; en: number | null | undefined }>({
@@ -220,50 +191,21 @@ export function LeaderboardPage() {
   });
   const celebrationTimerRef = useRef<number | null>(null);
 
-  const mainQuery = useQuery<LeaderboardResponse>({
-    queryKey: ['leaderboard', lang, bestOnly],
-    queryFn: () => fetchWithOfflineFallback(lang, bestOnly, setUsingOfflineCache),
-    refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
-    placeholderData: (previous) => previous,
-  });
+  const { snapshot, status, isLoading, usingOfflineCache, hasReceivedLive, requestRefresh } =
+    useLeaderboardSocket();
 
-  const thSplitQuery = useQuery<LeaderboardResponse>({
-    queryKey: ['leaderboard', 'th', bestOnly],
-    queryFn: () => fetchWithOfflineFallback('th', bestOnly, setUsingOfflineCache),
-    enabled: lang === 'all',
-    refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
-    placeholderData: (previous) => previous,
-  });
+  const bucket = snapshot ? (bestOnly ? snapshot.best : snapshot.allRuns) : null;
+  const mainData = bucket ? bucket[lang] : null;
+  const thData = bucket ? bucket.th : null;
+  const enData = bucket ? bucket.en : null;
 
-  const enSplitQuery = useQuery<LeaderboardResponse>({
-    queryKey: ['leaderboard', 'en', bestOnly],
-    queryFn: () => fetchWithOfflineFallback('en', bestOnly, setUsingOfflineCache),
-    enabled: lang === 'all',
-    refetchInterval: GAME_SETTINGS.leaderboard.pollIntervalMs,
-    placeholderData: (previous) => previous,
-  });
-
-  const thTopEntry =
-    lang === 'all'
-      ? thSplitQuery.data?.entries[0]
-      : lang === 'th'
-        ? mainQuery.data?.entries[0]
-        : undefined;
-  const enTopEntry =
-    lang === 'all'
-      ? enSplitQuery.data?.entries[0]
-      : lang === 'en'
-        ? mainQuery.data?.entries[0]
-        : undefined;
-
-  const thLoaded =
-    lang === 'all' ? thSplitQuery.isSuccess : lang === 'th' ? mainQuery.isSuccess : false;
-  const enLoaded =
-    lang === 'all' ? enSplitQuery.isSuccess : lang === 'en' ? mainQuery.isSuccess : false;
+  const thTopEntry = thData?.entries[0];
+  const enTopEntry = enData?.entries[0];
 
   useEffect(() => {
-    const checkTrack = (track: Lang, loaded: boolean, topEntry: LeaderboardEntry | undefined) => {
-      if (!loaded) return;
+    if (!hasReceivedLive || !bucket) return;
+
+    const checkTrack = (track: Lang, topEntry: LeaderboardEntry | undefined) => {
       const previousId = prevLeadersRef.current[track];
       const currentId = topEntry?.id ?? null;
 
@@ -289,9 +231,9 @@ export function LeaderboardPage() {
       }
     };
 
-    checkTrack('th', thLoaded, thTopEntry);
-    checkTrack('en', enLoaded, enTopEntry);
-  }, [thLoaded, enLoaded, thTopEntry, enTopEntry, fanfareEnabled]);
+    checkTrack('th', thTopEntry);
+    checkTrack('en', enTopEntry);
+  }, [hasReceivedLive, bucket, thTopEntry, enTopEntry, fanfareEnabled]);
 
   useEffect(() => {
     return () => {
@@ -301,19 +243,8 @@ export function LeaderboardPage() {
     };
   }, []);
 
-  const topSquads = mainQuery.data?.top_squads ?? [];
+  const topSquads = mainData?.top_squads ?? [];
   const leadingSquadBombs = topSquads[0]?.total_bombs_defused || 1;
-  const isFetchingAny =
-    mainQuery.isFetching ||
-    (lang === 'all' && (thSplitQuery.isFetching || enSplitQuery.isFetching));
-
-  const handleRefresh = () => {
-    void mainQuery.refetch();
-    if (lang === 'all') {
-      void thSplitQuery.refetch();
-      void enSplitQuery.refetch();
-    }
-  };
 
   const handleToggleFanfare = () => {
     const next = !fanfareEnabled;
@@ -343,9 +274,11 @@ export function LeaderboardPage() {
               />
             </span>
             <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#f9ae62]">
-              {usingOfflineCache
-                ? 'OFFLINE CACHE · RECONNECTING'
-                : 'SPARKTOPIA EDM PARTY 2026 · LIVE 3S'}
+              {status === 'connected'
+                ? 'SPARKTOPIA EDM PARTY 2026 · LIVE WEBSOCKET'
+                : usingOfflineCache
+                  ? 'OFFLINE CACHE · RECONNECTING'
+                  : 'CONNECTING LIVE STREAM...'}
             </p>
           </div>
           <h1 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight text-white">
@@ -410,11 +343,13 @@ export function LeaderboardPage() {
 
           <button
             type="button"
-            onClick={handleRefresh}
+            onClick={requestRefresh}
             aria-label="Refresh leaderboard"
             className="flex items-center gap-1.5 rounded-full border border-[#4d84f5]/30 bg-[#00122e]/85 px-3.5 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-[#4d84f5] hover:text-white"
           >
-            <RefreshCw className={`size-4 ${isFetchingAny ? 'animate-spin text-[#f9ae62]' : ''}`} />
+            <RefreshCw
+              className={`size-4 ${status !== 'connected' ? 'animate-spin text-[#f9ae62]' : ''}`}
+            />
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
@@ -477,13 +412,7 @@ export function LeaderboardPage() {
       {usingOfflineCache && (
         <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
           <CloudOff className="size-4 shrink-0 text-amber-400" />
-          <span>Connection interrupted — showing cached scores while reconnecting every 3s.</span>
-        </div>
-      )}
-
-      {mainQuery.isError && !usingOfflineCache && (
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
-          Unable to load leaderboard: {mainQuery.error.message}
+          <span>WebSocket disconnected — showing cached scores while reconnecting...</span>
         </div>
       )}
 
@@ -494,16 +423,16 @@ export function LeaderboardPage() {
             <PlayerLeaderboardPanel
               title="🇹🇭 Top 10 Thai"
               subtitle="TH Track"
-              entries={thSplitQuery.data?.entries ?? []}
-              isLoading={thSplitQuery.isLoading}
+              entries={thData?.entries ?? []}
+              isLoading={isLoading}
               showLangBadge={false}
             />
 
             <PlayerLeaderboardPanel
               title="🇺🇸 Top 10 English"
               subtitle="EN Track"
-              entries={enSplitQuery.data?.entries ?? []}
-              isLoading={enSplitQuery.isLoading}
+              entries={enData?.entries ?? []}
+              isLoading={isLoading}
               showLangBadge={false}
             />
           </div>
@@ -520,7 +449,7 @@ export function LeaderboardPage() {
               <Flame className="size-5 text-orange-400" />
             </div>
 
-            {mainQuery.isLoading ? (
+            {isLoading ? (
               <p className="py-10 text-center font-mono text-sm text-zinc-500">
                 Loading squad battle...
               </p>
@@ -595,8 +524,8 @@ export function LeaderboardPage() {
           {/* Single-language Top 10 */}
           <PlayerLeaderboardPanel
             title={lang === 'th' ? '🇹🇭 Top 10 Thai Defusers' : '🇺🇸 Top 10 English Defusers'}
-            entries={mainQuery.data?.entries ?? []}
-            isLoading={mainQuery.isLoading}
+            entries={mainData?.entries ?? []}
+            isLoading={isLoading}
             showLangBadge={false}
             className="lg:col-span-2"
           />
@@ -611,7 +540,7 @@ export function LeaderboardPage() {
               <Flame className="size-5 text-orange-400" />
             </div>
 
-            {mainQuery.isLoading ? (
+            {isLoading ? (
               <p className="py-12 text-center font-mono text-sm text-zinc-500">
                 Loading squad battle...
               </p>
