@@ -1,29 +1,40 @@
-# BOMB TYPE: Office Edition
+# BOMB TYPE · Sparktopia EDM Party 2026 (`ttb spark`)
 
-A fast-paced Thai & English office typing and bomb-defusal game built for **ttb spark** (Business Analysts, Testers, and Software Engineers) on a unified **Cloudflare Workers (Static Assets)** stack with **Hono**, **Cloudflare D1**, **Vite**, **React 19**, **TypeScript**, and **Tailwind CSS v4**.
+A fast-paced Thai & English office typing and bomb-defusal game themed for **ttb spark · Sparktopia EDM Party 2026**, built on a unified **Cloudflare Workers (Static Assets)** stack with **Hono**, **Cloudflare D1**, **Vite 8**, **React 19**, **TypeScript**, and **Tailwind CSS v4**.
 
 ## Features
 
-- **Quick Player Login:** Sign in with Name, Squad, and Language (`🇹🇭 TH` / `🇺🇸 EN`) persisted in `localStorage`, with instant **Logout / Switch Player** for booth or shared-laptop play.
+- **ttb spark × Sparktopia EDM Party 2026 Theme:** Deep ttb Navy frosted-glass UI with ttb Blue (`#0050F0` / `#4D84F5`), ttb Spark Orange (`#F68B1F` / `#F9AE62`), pill buttons, and ambient floating gradient blobs.
+- **Quick Player Login:** Sign in with Name, **ALL UPPERCASE Squad** (auto-normalized across UI, API, and SQL), and Language (`🇹🇭 TH` / `🇺🇸 EN`) persisted in `localStorage`, with instant **Logout / Switch Player** for booth play.
 - **Thai & English Typing Engine:** Always-focused hidden `<input>` with IME composition support and `Intl.Segmenter` grapheme-cluster rendering so Thai vowels and tone marks compose cleanly without broken glyphs.
 - **Bomb Defusal Game Loop (`IDLE` -> `COUNTDOWN` -> `PLAYING` -> `RESULT`):**
-  - `requestAnimationFrame`-powered `15.00s` glowing digital countdown timer.
-  - Progressive difficulty:
-    - Bombs 1–3: **EASY** (`+3.0s`)
-    - Bombs 4–7: **MEDIUM** (`+4.0s`)
-    - Bombs 8+: **BOSS** (`+5.0s`)
-  - Under `5.00s`: pulsing red danger vignette and faster tick-tock cadence.
+  - `requestAnimationFrame`-powered countdown timer (default Office Booth balance: **`25.00s`** start).
+  - Progressive difficulty (configurable live from `/admin` in D1):
+    - Bombs 1–3: **EASY** (`+5.0s`)
+    - Bombs 4–7: **MEDIUM** (`+9.0s`)
+    - Bombs 8+: **BOSS** (`+13.0s`)
+  - **Perfect Streak Multiplier:** Defusing 3+ bombs in a row with `≥ 98%` accuracy awards **`+1.5s`** extra bonus and a sparkling chime.
+  - Under `5.00s`: pulsing danger vignette and faster tick-tock cadence.
   - Green `DEFUSED! +X.0s` stamp animation on completion; screen shake + flash on explosion.
-- **100% Offline Web Audio Engine:** Synthesized tick-tock (normal & urgent), mechanical key click, error buzz, defused unlock chime, countdown beeps, and explosion boom — zero external audio files.
-- **Built-in Phrase Bank:** Symbol-free programmer, office work, and **ttb spark** (BA / Tester / Software Engineer) humor phrases across `EASY`, `MEDIUM`, and `BOSS` tiers in both Thai and English, automatically merged with custom phrases stored in D1.
-- **Live Leaderboard & Offline Fallback:** Scores auto-submit to `POST /api/leaderboard` with automatic `localStorage` fallback (`bomb-type-offline-scores`) if offline.
+  - **End-of-Game Ranking & Confetti:** Shows live language rank & overall rank, Top 5 standings, and launches full-screen canvas confetti + fanfare on a new `#1` high score or personal best.
+- **Tier 1 Anti-Cheat:** `POST /api/game/start` issues a one-time UUID session stored in D1 (`game_sessions`); `POST /api/leaderboard` consumes the session atomically, validates elapsed time & character telemetry against game physics, and recalculates WPM & accuracy on the server.
+- **Live Tablet / TV Leaderboard (`/leaderboard`):**
+  - Auto-refreshes every **3 seconds** with offline cache fallback.
+  - **Split View on `All (TH + EN)`:** Side-by-side **🇹🇭 Top 10 Thai** and **🇺🇸 Top 10 English** boards plus combined **Top Squads**.
+  - **Best / Player** deduplication toggle (`?best=true`) so each player's personal best per language is shown without crowding the Top 10.
+  - **Live "New #1!" Celebration Banner:** Animated confetti + crown banner when a new leader takes `#1` in TH or EN, with optional Web Audio **Fanfare** toggle.
+- **Staff Admin Panel (`/admin`):**
+  - Protected by **Staff Password + Signed `HttpOnly` Cookie** (`HMAC-SHA256` via Web Crypto).
+  - **Live Timer & Difficulty Controls (D1):** Adjust start time, danger threshold, tier bonuses, and streak settings mid-event (with presets: Office Booth 25s, Fast Queue 20s, Sudden Death Finals 15s).
+  - **Custom Phrase Manager, Leaderboard Moderation, Offline Score Sync, and Excel UTF-8 BOM CSV Export.**
+- **100% Offline Web Audio Engine:** Synthesized tick-tock (normal & urgent), mechanical key click, error buzz, defused unlock chime, perfect streak chime, countdown beeps, new-leader fanfare, and explosion boom — zero external audio files.
 
 ## Tech Stack
 
 - **Runtime & Hosting:** Cloudflare Workers (Static Assets + Worker API via `@cloudflare/vite-plugin`)
 - **API:** [Hono](https://hono.dev/) mounted under `/api/*`
 - **Database:** Cloudflare D1 (SQLite at the edge)
-- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS v4, Lucide React
+- **Frontend:** React 19, Vite 8, TypeScript, Tailwind CSS v4, Lucide React
 - **Routing, Data & State:** TanStack Router, TanStack Query, Zustand, Zod
 - **Formatting:** Prettier
 
@@ -31,49 +42,54 @@ A fast-paced Thai & English office typing and bomb-defusal game built for **ttb 
 
 ```text
 ├── migrations/
-│   └── 0001_init.sql               # D1 schema (leaderboard & phrases tables)
+│   ├── 0001_init.sql               # D1 schema (leaderboard & phrases tables)
+│   ├── 0002_settings.sql           # D1 live game settings table
+│   └── 0003_game_sessions.sql      # D1 one-time anti-cheat game sessions table
 ├── src/
 │   ├── components/
-│   │   ├── BombVisual.tsx          # Digital bomb timer, danger vignette, defuse stamp & flash
-│   │   ├── QuickLoginCard.tsx      # Instant Name / Squad / TH-EN sign-in card
-│   │   ├── RootLayout.tsx          # Top navigation shell
+│   │   ├── BombVisual.tsx          # Digital bomb timer, streak badge, danger vignette & defuse stamp
+│   │   ├── ConfettiBurst.tsx       # 60fps HTML5 canvas confetti burst for new high scores
+│   │   ├── QuickLoginCard.tsx      # Instant Name / UPPERCASE Squad / TH-EN sign-in card
+│   │   ├── RootLayout.tsx          # ttb spark navigation shell & ambient EDM gradient blobs
 │   │   └── TypingDisplay.tsx       # Thai/English typing engine with real-time WPM & accuracy
 │   ├── config/
-│   │   └── gameSettings.ts         # Centralized timer, difficulty, and UI settings
+│   │   └── gameSettings.ts         # Centralized default timer, difficulty, and polling settings
 │   ├── data/
-│   │   └── defaultPhrases.ts       # Built-in TH & EN phrase bank (EASY / MEDIUM / BOSS)
+│   │   └── defaultPhrases.ts       # Built-in TH & EN phrase bank (270 phrases across EASY/MEDIUM/BOSS)
 │   ├── engine/
 │   │   └── SoundManager.ts         # Offline Web Audio API sound synthesizer
 │   ├── hooks/
 │   │   └── useBombTimer.ts         # requestAnimationFrame precision countdown hook
 │   ├── lib/
-│   │   └── api.ts                  # Typed fetch client for /api/*
+│   │   ├── api.ts                  # Typed fetch client for /api/*
+│   │   └── offlineCache.ts         # Offline score queue & leaderboard localStorage cache
 │   ├── pages/
-│   │   ├── GamePage.tsx            # / — Game loop state machine
-│   │   ├── LeaderboardPage.tsx     # /leaderboard — Live Tablet Display
-│   │   └── AdminPage.tsx           # /admin — Staff Panel
+│   │   ├── GamePage.tsx            # / — Game loop state machine & end-of-game ranking
+│   │   ├── LeaderboardPage.tsx     # /leaderboard — Live Tablet/TV Display
+│   │   └── AdminPage.tsx           # /admin — Password-protected Staff Panel
 │   ├── shared/
-│   │   └── schemas.ts              # Shared Zod schemas & TypeScript types
+│   │   └── schemas.ts              # Shared Zod schemas, defaults & TypeScript types
 │   ├── store/
 │   │   └── usePlayerStore.ts       # Persisted Zustand active player store
-│   ├── index.css                   # Tailwind CSS v4 entrypoint & keyframe animations
+│   ├── index.css                   # Tailwind CSS v4 theme tokens & keyframe animations
 │   ├── main.tsx                    # React + Query + Router bootstrap
 │   └── router.tsx                  # TanStack Router route definitions
 ├── worker/
-│   ├── auth.ts                     # HMAC-SHA256 admin session & password verification
-│   └── index.ts                    # Hono API Worker entrypoint
+│   ├── auth.ts                     # HMAC-SHA256 admin session & constant-time password verification
+│   └── index.ts                    # Hono API Worker entrypoint & Tier 1 anti-cheat validation
 ├── .dev.vars.example               # Local admin password / session secret template
 ├── .prettierrc
 ├── .prettierignore
 ├── index.html
 ├── package.json
+├── seed_phrases.sql                # Bulk SQL seed generated from defaultPhrases.ts (270 phrases)
 ├── vite.config.ts
 └── wrangler.jsonc                  # Unified Workers + Static Assets + D1 config
 ```
 
 ## Prerequisites
 
-- **Node.js** `>= 22.12.0` (required by Vite 7 and Wrangler 4)
+- **Node.js** `>= 22.12.0` (required by Vite 8 and Wrangler 4)
 - **npm** `>= 10`
 - A **Cloudflare account** (for remote D1 provisioning and deployment)
 
@@ -109,46 +125,58 @@ A fast-paced Thai & English office typing and bomb-defusal game built for **ttb 
 
 ## Configuring Game & Timer Settings
 
-All tunable gameplay settings live in a single file: **`src/config/gameSettings.ts`** (`GAME_SETTINGS`):
+- **Live (no redeploy):** Log in at `/admin` and edit **Live Timer & Difficulty Controls (D1)** — changes apply immediately to all players via `GET /api/settings`.
+- **Code defaults:** Edit `DEFAULT_LIVE_GAME_SETTINGS` in `src/shared/schemas.ts` and `GAME_SETTINGS` in `src/config/gameSettings.ts`.
 
-- `timer`: `initialSeconds`, `maxSeconds`, `dangerThresholdSeconds`, `normalTickMs`, `urgentTickMs`
-- `difficulty`: bomb thresholds and bonus seconds for `easy`, `medium`, and `boss`
-- `countdown`: `stepDurationMs`
-- `effects`: `defuseStampDurationMs`, `explosionToResultDelayMs`
-- `leaderboard`: `pollIntervalMs`
+## Bulk Uploading Phrases to D1
+
+`seed_phrases.sql` contains all 270 built-in TH & EN phrases formatted for D1 (`tier`: `1` = EASY, `2` = MEDIUM, `3` = BOSS):
+
+```bash
+# Local D1
+npx wrangler d1 execute bomb-type-db --local --file=seed_phrases.sql
+
+# Remote (Production) D1
+npx wrangler d1 execute bomb-type-db --remote --file=seed_phrases.sql
+```
 
 ## Routes
 
-| Route          | Purpose                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `/`            | **Game Screen** — Quick login, keyboard language reminder, bomb defusal gameplay, and score submission                   |
-| `/leaderboard` | **Live Display (Tablet)** — Auto-refreshing Top 20 leaderboard (filterable by `all`, `en`, `th`) and Top Squads rankings |
-| `/admin`       | **Staff Panel** — Manage custom D1 phrases (`en`/`th`, tiers) and moderate or reset leaderboard scores                   |
+| Route          | Purpose                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `/`            | **Game Screen** — Quick login, keyboard language reminder, bomb defusal gameplay, anti-cheat score submission, ranking & confetti |
+| `/leaderboard` | **Live Display (Tablet/TV)** — Auto-refreshing (3s) split TH/EN Top 10, Best-per-Player toggle, New #1 celebration & Top Squads   |
+| `/admin`       | **Staff Panel** — Admin login, live D1 timer/difficulty settings, phrase bank CRUD, score moderation, offline sync & CSV export   |
 
 ## API Endpoints
 
 All API routes are served by the Hono Worker under `/api/*` (`run_worker_first: ["/api/*"]`).
 
-| Method   | Endpoint                            | Description                                                                     |
-| -------- | ----------------------------------- | ------------------------------------------------------------------------------- |
-| `GET`    | `/api/health`                       | Health check                                                                    |
-| `GET`    | `/api/admin/me`                     | Check current admin session status                                              |
-| `POST`   | `/api/admin/login`                  | Authenticate staff password and set signed `HttpOnly` cookie                    |
-| `POST`   | `/api/admin/logout`                 | Clear admin session cookie                                                      |
-| `GET`    | `/api/leaderboard?lang=all\|th\|en` | Top 20 entries (`bombs_defused DESC, wpm DESC`) + aggregated `top_squads` stats |
-| `POST`   | `/api/leaderboard`                  | Submit a score and return live rank (`overall` + language rank)                 |
-| `DELETE` | `/api/leaderboard/:id`              | Delete a single leaderboard entry (Admin auth required)                         |
-| `DELETE` | `/api/leaderboard`                  | Clear all leaderboard entries (Admin auth required)                             |
-| `GET`    | `/api/phrases`                      | List phrases (supports optional `?lang=all\|th\|en&tier=1..5`)                  |
-| `POST`   | `/api/phrases`                      | Create a new phrase (Admin auth required)                                       |
-| `DELETE` | `/api/phrases/:id`                  | Delete a phrase by ID (Admin auth required)                                     |
+| Method   | Endpoint                                      | Description                                                                   |
+| -------- | --------------------------------------------- | ----------------------------------------------------------------------------- |
+| `GET`    | `/api/health`                                 | Health check                                                                  |
+| `GET`    | `/api/admin/me`                               | Check current admin session status                                            |
+| `POST`   | `/api/admin/login`                            | Authenticate staff password and set signed `HttpOnly` cookie                  |
+| `POST`   | `/api/admin/logout`                           | Clear admin session cookie                                                    |
+| `GET`    | `/api/settings`                               | Fetch live timer, difficulty, and streak settings from D1                     |
+| `PUT`    | `/api/settings`                               | Update live game settings in D1 (Admin auth required)                         |
+| `POST`   | `/api/game/start`                             | Issue a one-time anti-cheat game session token (`session_id`)                 |
+| `GET`    | `/api/leaderboard?lang=all\|th\|en&best=true` | Top 20 entries (optionally deduplicated per player) + aggregated `top_squads` |
+| `POST`   | `/api/leaderboard`                            | Verify one-time session + server physics, save score, and return live rank    |
+| `DELETE` | `/api/leaderboard/:id`                        | Delete a single leaderboard entry (Admin auth required)                       |
+| `DELETE` | `/api/leaderboard`                            | Clear all leaderboard entries (Admin auth required)                           |
+| `GET`    | `/api/phrases`                                | List custom D1 phrases (supports optional `?lang=all\|th\|en&tier=1..5`)      |
+| `POST`   | `/api/phrases`                                | Create a new phrase (Admin auth required)                                     |
+| `DELETE` | `/api/phrases/:id`                            | Delete a phrase by ID (Admin auth required)                                   |
 
 ## Database Schema
 
-Defined in `migrations/0001_init.sql`:
+Defined in `migrations/`:
 
-- **`leaderboard`**: `id`, `name`, `squad`, `lang` (`th` | `en`), `bombs_defused`, `wpm`, `accuracy`, `created_at`
-- **`phrases`**: `id`, `lang` (`th` | `en`), `tier`, `text`
+- **`leaderboard`** (`0001_init.sql`): `id`, `name`, `squad`, `lang` (`th` | `en`), `bombs_defused`, `wpm`, `accuracy`, `created_at`
+- **`phrases`** (`0001_init.sql`): `id`, `lang` (`th` | `en`), `tier`, `text`
+- **`settings`** (`0002_settings.sql`): `key`, `value` (JSON), `updated_at`
+- **`game_sessions`** (`0003_game_sessions.sql`): `id`, `name`, `squad`, `lang`, `started_at`, `initial_seconds`, `used`, `created_at`
 
 ## Available Scripts
 
@@ -173,7 +201,7 @@ Defined in `migrations/0001_init.sql`:
    npx wrangler d1 create bomb-type-db
    ```
 
-2. Copy the returned `database_id` into `wrangler.jsonc` under `d1_databases[0].database_id`.
+2. Copy the returned `database_id` into `wrangler.jsonc` under `d1_databases[0].database_id` (keep `"binding": "DB"` and `"migrations_dir": "migrations"`).
 3. Generate a random `ADMIN_SESSION_SECRET` (256-bit hex) using OpenSSL or Node.js:
 
    ```bash
