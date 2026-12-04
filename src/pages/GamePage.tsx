@@ -114,8 +114,8 @@ export function GamePage() {
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
-    queryFn: fetchGameSettings,
-    staleTime: 30_000,
+    queryFn: () => fetchGameSettings(),
+    staleTime: 60_000,
     retry: 1,
   });
 
@@ -133,6 +133,8 @@ export function GamePage() {
     queryKey: ['phrases', activeLang],
     queryFn: () => fetchPhrases({ lang: activeLang }),
     enabled: player !== null,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
   });
 
   const resultLeaderboardQuery = useQuery({

@@ -66,8 +66,12 @@ export function adminLogout() {
   });
 }
 
-export function fetchGameSettings() {
-  return requestJson<{ settings: LiveGameSettings }>('/api/settings');
+export function fetchGameSettings(noCache = false) {
+  const url = noCache ? '/api/settings?nocache=1' : '/api/settings';
+  return requestJson<{ settings: LiveGameSettings }>(
+    url,
+    noCache ? { cache: 'no-store' } : undefined,
+  );
 }
 
 export function updateGameSettings(payload: LiveGameSettings) {
@@ -118,12 +122,20 @@ export function clearLeaderboard() {
   });
 }
 
-export function fetchPhrases(filters?: { lang?: LeaderboardLangFilter; tier?: number }) {
+export function fetchPhrases(filters?: {
+  lang?: LeaderboardLangFilter;
+  tier?: number;
+  noCache?: boolean;
+}) {
   const params = new URLSearchParams();
   if (filters?.lang) params.set('lang', filters.lang);
   if (filters?.tier !== undefined) params.set('tier', String(filters.tier));
+  if (filters?.noCache) params.set('nocache', '1');
   const query = params.toString();
-  return requestJson<{ phrases: Phrase[] }>(query ? `/api/phrases?${query}` : '/api/phrases');
+  return requestJson<{ phrases: Phrase[] }>(
+    query ? `/api/phrases?${query}` : '/api/phrases',
+    filters?.noCache ? { cache: 'no-store' } : undefined,
+  );
 }
 
 export function createPhrase(payload: CreatePhraseInput) {

@@ -93,7 +93,7 @@ export function AdminPhraseManager({ enabled, onAuthError }: AdminPhraseManagerP
 
   const phrasesQuery = useQuery({
     queryKey: ['phrases', 'all'],
-    queryFn: () => fetchPhrases(),
+    queryFn: () => fetchPhrases({ noCache: true }),
     enabled,
   });
 

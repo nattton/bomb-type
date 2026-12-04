@@ -172,7 +172,7 @@ export function AdminPage() {
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
-    queryFn: fetchGameSettings,
+    queryFn: () => fetchGameSettings(true),
     enabled: isAuthenticated,
   });
 

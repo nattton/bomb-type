@@ -153,6 +153,77 @@ const MAX_HUMAN_WPM = 220;
 const MIN_CHARS_PER_BOMB = 10;
 const COUNTDOWN_BUFFER_SECONDS = 2.5;
 const SESSION_RETENTION_MS = 2 * 60 * 60 * 1000; // 2 hours
+const PHRASES_CACHE_TTL_SECONDS = 300; // 5 minutes
+const SETTINGS_CACHE_TTL_SECONDS = 60; // 1 minute
+
+function makeCacheKey(origin: string, pathAndQuery: string): Request {
+  return new Request(`${origin}${pathAndQuery}`, { method: 'GET' });
+}
+
+async function readEdgeCache(cacheKey: Request): Promise<Response | undefined> {
+  try {
+    return await caches.default.match(cacheKey);
+  } catch {
+    return undefined;
+  }
+}
+
+type WaitUntilContext = {
+  waitUntil(promise: Promise<unknown>): void;
+};
+
+function writeEdgeCache(
+  ctx: WaitUntilContext,
+  cacheKey: Request,
+  payload: unknown,
+  ttlSeconds: number,
+): Response {
+  const response = new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+    },
+  });
+
+  try {
+    ctx.waitUntil(caches.default.put(cacheKey, response.clone()).catch(() => undefined));
+  } catch {
+    // Ignore cache put errors in environments without Cache API
+  }
+
+  return response;
+}
+
+function purgePhrasesCache(ctx: WaitUntilContext, requestUrl: string): void {
+  try {
+    const origin = new URL(requestUrl).origin;
+    const keys = [
+      '/api/phrases',
+      '/api/phrases?lang=all',
+      '/api/phrases?lang=th',
+      '/api/phrases?lang=en',
+    ];
+    ctx.waitUntil(
+      Promise.all(keys.map((k) => caches.default.delete(makeCacheKey(origin, k)))).catch(
+        () => undefined,
+      ),
+    );
+  } catch {
+    // Ignore
+  }
+}
+
+function purgeSettingsCache(ctx: WaitUntilContext, requestUrl: string): void {
+  try {
+    const origin = new URL(requestUrl).origin;
+    ctx.waitUntil(
+      caches.default.delete(makeCacheKey(origin, '/api/settings')).catch(() => undefined),
+    );
+  } catch {
+    // Ignore
+  }
+}
 
 async function loadLiveSettings(db: D1Database): Promise<LiveGameSettings> {
   try {
@@ -198,8 +269,23 @@ async function isAdminRequest(env: WorkerBindings, token: string | undefined): P
 }
 
 api.get('/settings', async (c) => {
+  const bypassCache = c.req.query('nocache') === '1';
+  const origin = new URL(c.req.url).origin;
+  const cacheKey = makeCacheKey(origin, '/api/settings');
+
+  if (!bypassCache) {
+    const cached = await readEdgeCache(cacheKey);
+    if (cached) return cached;
+  }
+
   const settings = await loadLiveSettings(c.env.DB);
-  return c.json({ settings });
+  const payload = { settings };
+
+  if (bypassCache) {
+    return c.json(payload, 200, { 'Cache-Control': 'no-store' });
+  }
+
+  return writeEdgeCache(c.executionCtx, cacheKey, payload, SETTINGS_CACHE_TTL_SECONDS);
 });
 
 api.post('/game/start', async (c) => {
@@ -276,6 +362,8 @@ api.put('/settings', requireAdmin, async (c) => {
   )
     .bind(JSON.stringify(parsed.data))
     .run();
+
+  purgeSettingsCache(c.executionCtx, c.req.url);
 
   return c.json({ settings: parsed.data });
 });
@@ -544,6 +632,20 @@ api.get('/phrases', async (c) => {
     );
   }
 
+  const bypassCache = c.req.query('nocache') === '1';
+  const isCacheable = !bypassCache && parsed.data.tier === undefined;
+  const origin = new URL(c.req.url).origin;
+  const cachePath =
+    parsed.data.lang && parsed.data.lang !== 'all'
+      ? `/api/phrases?lang=${parsed.data.lang}`
+      : '/api/phrases';
+  const cacheKey = makeCacheKey(origin, cachePath);
+
+  if (isCacheable) {
+    const cached = await readEdgeCache(cacheKey);
+    if (cached) return cached;
+  }
+
   const conditions: string[] = [];
   const params: Array<string | number> = [];
 
@@ -568,7 +670,13 @@ api.get('/phrases', async (c) => {
   const result =
     params.length > 0 ? await stmt.bind(...params).all<Phrase>() : await stmt.all<Phrase>();
 
-  return c.json({ phrases: result.results ?? [] });
+  const payload = { phrases: result.results ?? [] };
+
+  if (isCacheable) {
+    return writeEdgeCache(c.executionCtx, cacheKey, payload, PHRASES_CACHE_TTL_SECONDS);
+  }
+
+  return c.json(payload, 200, { 'Cache-Control': 'no-store' });
 });
 
 api.post('/phrases', requireAdmin, async (c) => {
@@ -613,6 +721,8 @@ api.post('/phrases', requireAdmin, async (c) => {
   if (!inserted) {
     return c.json({ error: 'Failed to create phrase' }, 500);
   }
+
+  purgePhrasesCache(c.executionCtx, c.req.url);
 
   return c.json({ phrase: inserted }, 201);
 });
@@ -668,6 +778,7 @@ api.post('/phrases/bulk', requireAdmin, async (c) => {
       ),
     );
     await c.env.DB.batch(statements);
+    purgePhrasesCache(c.executionCtx, c.req.url);
   }
 
   return c.json({ inserted: uniqueNewTexts.length, skipped }, 201);
@@ -697,6 +808,10 @@ api.post('/phrases/bulk-delete', requireAdmin, async (c) => {
   );
   const results = await c.env.DB.batch(statements);
   const deleted = results.reduce((sum, res) => sum + (res.meta.changes ?? 0), 0);
+
+  if (deleted > 0) {
+    purgePhrasesCache(c.executionCtx, c.req.url);
+  }
 
   return c.json({ deleted });
 });
@@ -750,6 +865,8 @@ api.put('/phrases/:id', requireAdmin, async (c) => {
     return c.json({ error: 'Phrase not found' }, 404);
   }
 
+  purgePhrasesCache(c.executionCtx, c.req.url);
+
   return c.json({ phrase: updated });
 });
 
@@ -764,6 +881,8 @@ api.delete('/phrases/:id', requireAdmin, async (c) => {
   if (!result.meta.changes) {
     return c.json({ error: 'Phrase not found' }, 404);
   }
+
+  purgePhrasesCache(c.executionCtx, c.req.url);
 
   return c.json({ deleted: true, id });
 });
