@@ -319,13 +319,15 @@ api.post('/game/start', async (c) => {
     .bind(sessionId, name, squad, lang, startedAt, settings.initial_seconds)
     .run();
 
-  // Best-effort cleanup of old sessions
-  c.executionCtx.waitUntil(
-    c.env.DB.prepare('DELETE FROM game_sessions WHERE started_at < ?')
-      .bind(startedAt - SESSION_RETENTION_MS)
-      .run()
-      .catch(() => undefined),
-  );
+  // Best-effort sampled cleanup of old sessions (~5% of game starts to reduce D1 writes)
+  if (Math.random() < 0.05) {
+    c.executionCtx.waitUntil(
+      c.env.DB.prepare('DELETE FROM game_sessions WHERE started_at < ?')
+        .bind(startedAt - SESSION_RETENTION_MS)
+        .run()
+        .catch(() => undefined),
+    );
+  }
 
   return c.json({ session_id: sessionId, started_at: startedAt }, 201);
 });
@@ -520,7 +522,7 @@ api.post('/leaderboard', async (c) => {
     return c.json({ error: 'Failed to save leaderboard entry' }, 500);
   }
 
-  const [overallAhead, totalRow, langAhead, langTotalRow] = await Promise.all([
+  const [overallAhead, totalRow, langAhead, langTotalRow, snapshot] = await Promise.all([
     c.env.DB.prepare(
       `SELECT COUNT(*) AS count
        FROM leaderboard
@@ -571,10 +573,15 @@ api.post('/leaderboard', async (c) => {
     c.env.DB.prepare('SELECT COUNT(*) AS count FROM leaderboard WHERE lang = ?')
       .bind(inserted.lang)
       .first<{ count: number }>(),
+    buildLeaderboardSnapshot(c.env.DB),
   ]);
 
-  // Broadcast fresh snapshot to all connected /leaderboard WebSockets
-  c.executionCtx.waitUntil(notifyLeaderboardUpdate(c.env));
+  // Broadcast the already-computed snapshot to all connected /leaderboard WebSockets
+  c.executionCtx.waitUntil(
+    c.env.LEADERBOARD_HUB.getByName('global')
+      .broadcastSnapshot(snapshot)
+      .catch((err) => console.error('Failed to broadcast leaderboard update:', err)),
+  );
 
   return c.json(
     {
@@ -585,6 +592,7 @@ api.post('/leaderboard', async (c) => {
         lang: (langAhead?.count ?? 0) + 1,
         lang_total: langTotalRow?.count ?? 1,
       },
+      top5: snapshot.allRuns[inserted.lang].entries.slice(0, 5),
     },
     201,
   );

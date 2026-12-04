@@ -27,14 +27,13 @@ import { useBombTimer } from '../hooks/useBombTimer';
 import {
   ApiError,
   fetchGameSettings,
-  fetchLeaderboard,
   fetchPhrases,
   startGameSession,
   submitScore,
   type ScoreRank,
 } from '../lib/api';
 import { saveOfflineScore } from '../lib/offlineCache';
-import { DEFAULT_LIVE_GAME_SETTINGS, type Lang } from '../shared/schemas';
+import { DEFAULT_LIVE_GAME_SETTINGS, type Lang, type LeaderboardEntry } from '../shared/schemas';
 import { usePlayerStore } from '../store/usePlayerStore';
 
 type GamePhase = 'IDLE' | 'COUNTDOWN' | 'PLAYING' | 'RESULT';
@@ -93,6 +92,7 @@ export function GamePage() {
   const [runResult, setRunResult] = useState<RunResult | null>(null);
   const [submittedEntryId, setSubmittedEntryId] = useState<number | null>(null);
   const [submittedRank, setSubmittedRank] = useState<ScoreRank | null>(null);
+  const [submittedTop5, setSubmittedTop5] = useState<LeaderboardEntry[]>([]);
   const [highScoreBanner, setHighScoreBanner] = useState<'number-one' | 'personal-best' | null>(
     null,
   );
@@ -137,12 +137,6 @@ export function GamePage() {
     gcTime: 30 * 60 * 1000,
   });
 
-  const resultLeaderboardQuery = useQuery({
-    queryKey: ['leaderboard', activeLang, 'result', submittedEntryId],
-    queryFn: () => fetchLeaderboard(activeLang),
-    enabled: phase === 'RESULT' && submissionStatus === 'saved',
-  });
-
   const customPhrasesByTier = useMemo(() => {
     const grouped: Record<PhraseTier, string[]> = { EASY: [], MEDIUM: [], BOSS: [] };
     for (const item of customPhrasesQuery.data?.phrases ?? []) {
@@ -175,6 +169,7 @@ export function GamePage() {
     onSuccess: (data) => {
       setSubmittedEntryId(data.entry.id);
       setSubmittedRank(data.rank ?? null);
+      setSubmittedTop5(data.top5 ?? []);
       setSubmissionStatus('saved');
       queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
 
@@ -199,6 +194,7 @@ export function GamePage() {
     onError: (err, payload) => {
       setSubmittedEntryId(null);
       setSubmittedRank(null);
+      setSubmittedTop5([]);
 
       if (err instanceof ApiError && [400, 403, 409, 422].includes(err.status)) {
         setRejectionMessage(err.message);
@@ -303,6 +299,7 @@ export function GamePage() {
     setRunResult(null);
     setSubmittedEntryId(null);
     setSubmittedRank(null);
+    setSubmittedTop5([]);
     setHighScoreBanner(null);
     setConfettiKey(null);
     setRejectionMessage(null);
@@ -466,6 +463,7 @@ export function GamePage() {
     setRunResult(null);
     setSubmittedEntryId(null);
     setSubmittedRank(null);
+    setSubmittedTop5([]);
     setHighScoreBanner(null);
     setConfettiKey(null);
     setSubmissionStatus('idle');
@@ -764,67 +762,66 @@ export function GamePage() {
               )}
             </div>
 
-            {submissionStatus === 'saved' &&
-              (resultLeaderboardQuery.data?.entries.length ?? 0) > 0 && (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-400">
-                      Top 5 · {player.lang === 'th' ? '🇹🇭 Thai' : '🇺🇸 English'}
-                    </p>
-                    <Link
-                      to="/leaderboard"
-                      className="font-mono text-xs font-semibold text-amber-400 hover:text-amber-300"
-                    >
-                      Full Leaderboard →
-                    </Link>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {resultLeaderboardQuery.data!.entries.slice(0, 5).map((entry, idx) => {
-                      const isCurrentRun = entry.id === submittedEntryId;
-                      return (
-                        <div
-                          key={entry.id}
-                          className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${
-                            isCurrentRun
-                              ? 'border-amber-400/60 bg-amber-400/15 text-amber-100'
-                              : 'border-zinc-800/70 bg-zinc-900/50 text-zinc-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`w-6 font-mono text-xs font-black ${
-                                idx === 0
-                                  ? 'text-amber-300'
-                                  : idx === 1
-                                    ? 'text-zinc-200'
-                                    : idx === 2
-                                      ? 'text-orange-300'
-                                      : 'text-zinc-500'
-                              }`}
-                            >
-                              #{idx + 1}
-                            </span>
-                            <span className="truncate font-semibold">{entry.name}</span>
-                            <span className="truncate text-xs text-zinc-400">({entry.squad})</span>
-                            {isCurrentRun && (
-                              <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-black text-zinc-950">
-                                YOU
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-3 shrink-0 font-mono text-xs">
-                            <span className="font-bold text-amber-400">
-                              {entry.bombs_defused} bombs
-                            </span>
-                            <span className="text-zinc-400">{entry.wpm.toFixed(1)} WPM</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+            {submissionStatus === 'saved' && submittedTop5.length > 0 && (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-400">
+                    Top 5 · {player.lang === 'th' ? '🇹🇭 Thai' : '🇺🇸 English'}
+                  </p>
+                  <Link
+                    to="/leaderboard"
+                    className="font-mono text-xs font-semibold text-amber-400 hover:text-amber-300"
+                  >
+                    Full Leaderboard →
+                  </Link>
                 </div>
-              )}
+
+                <div className="space-y-1.5">
+                  {submittedTop5.map((entry, idx) => {
+                    const isCurrentRun = entry.id === submittedEntryId;
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${
+                          isCurrentRun
+                            ? 'border-amber-400/60 bg-amber-400/15 text-amber-100'
+                            : 'border-zinc-800/70 bg-zinc-900/50 text-zinc-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-6 font-mono text-xs font-black ${
+                              idx === 0
+                                ? 'text-amber-300'
+                                : idx === 1
+                                  ? 'text-zinc-200'
+                                  : idx === 2
+                                    ? 'text-orange-300'
+                                    : 'text-zinc-500'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </span>
+                          <span className="truncate font-semibold">{entry.name}</span>
+                          <span className="truncate text-xs text-zinc-400">({entry.squad})</span>
+                          {isCurrentRun && (
+                            <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-black text-zinc-950">
+                              YOU
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 font-mono text-xs">
+                          <span className="font-bold text-amber-400">
+                            {entry.bombs_defused} bombs
+                          </span>
+                          <span className="text-zinc-400">{entry.wpm.toFixed(1)} WPM</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2 pt-2">
               <button

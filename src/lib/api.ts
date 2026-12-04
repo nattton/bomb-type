@@ -104,10 +104,13 @@ export interface ScoreRank {
 }
 
 export function submitScore(payload: ScoreSubmission) {
-  return requestJson<{ entry: LeaderboardEntry; rank?: ScoreRank }>('/api/leaderboard', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return requestJson<{ entry: LeaderboardEntry; rank?: ScoreRank; top5?: LeaderboardEntry[] }>(
+    '/api/leaderboard',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function deleteLeaderboardEntry(id: number) {

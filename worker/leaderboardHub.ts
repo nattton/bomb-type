@@ -8,6 +8,12 @@ interface HubEnv {
 export class LeaderboardHub extends DurableObject<HubEnv> {
   private cachedSnapshot: LeaderboardSnapshot | null = null;
 
+  constructor(ctx: DurableObjectState, env: HubEnv) {
+    super(ctx, env);
+    // Respond to 'ping' heartbeats at the edge without waking the Durable Object
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
   private async getOrLoadSnapshot(): Promise<LeaderboardSnapshot> {
     if (this.cachedSnapshot) {
       return this.cachedSnapshot;
