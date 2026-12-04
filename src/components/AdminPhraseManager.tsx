@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   FileUp,
   Pencil,
   Plus,
@@ -36,7 +34,6 @@ interface AdminPhraseManagerProps {
   onAuthError: (err: Error) => void;
 }
 
-const PAGE_SIZE = 15;
 const HARD_SYMBOL_REGEX = /[{}[\];<>\\|@#$%^&*+=~]/;
 const THAI_CHAR_REGEX = /[\u0E00-\u0E7F]/;
 const LATIN_CHAR_REGEX = /[a-zA-Z]/;
@@ -71,11 +68,10 @@ function analyzePhraseWarnings(text: string, lang: Lang): string[] {
 export function AdminPhraseManager({ enabled, onAuthError }: AdminPhraseManagerProps) {
   const queryClient = useQueryClient();
 
-  // Filter & pagination state
+  // Filter state
   const [langFilter, setLangFilter] = useState<LeaderboardLangFilter>('all');
   const [tierFilter, setTierFilter] = useState<'all' | 1 | 2 | 3>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [page, setPage] = useState(1);
 
   // Add / Bulk Import state
   const [bulkMode, setBulkMode] = useState(false);
@@ -103,9 +99,8 @@ export function AdminPhraseManager({ enabled, onAuthError }: AdminPhraseManagerP
 
   const allPhrases = phrasesQuery.data?.phrases ?? [];
 
-  // Reset to page 1 when filters change
+  // Clear selection when filters change
   useEffect(() => {
-    setPage(1);
     setSelectedIds(new Set());
   }, [langFilter, tierFilter, searchQuery]);
 
@@ -131,13 +126,6 @@ export function AdminPhraseManager({ enabled, onAuthError }: AdminPhraseManagerP
       return true;
     });
   }, [allPhrases, langFilter, tierFilter, searchQuery]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredPhrases.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagePhrases = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredPhrases.slice(start, start + PAGE_SIZE);
-  }, [filteredPhrases, safePage]);
 
   // Smart input analysis for Single Add
   const trimmedText = text.trim();
@@ -303,16 +291,16 @@ export function AdminPhraseManager({ enabled, onAuthError }: AdminPhraseManagerP
     });
   }
 
-  const allOnPageSelected =
-    pagePhrases.length > 0 && pagePhrases.every((phrase) => selectedIds.has(phrase.id));
+  const allFilteredSelected =
+    filteredPhrases.length > 0 && filteredPhrases.every((phrase) => selectedIds.has(phrase.id));
 
-  function toggleSelectPage() {
+  function toggleSelectAll() {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (allOnPageSelected) {
-        for (const p of pagePhrases) next.delete(p.id);
+      if (allFilteredSelected) {
+        for (const p of filteredPhrases) next.delete(p.id);
       } else {
-        for (const p of pagePhrases) next.add(p.id);
+        for (const p of filteredPhrases) next.add(p.id);
       }
       return next;
     });
@@ -573,185 +561,160 @@ export function AdminPhraseManager({ enabled, onAuthError }: AdminPhraseManagerP
       </div>
 
       {/* Phrase List Table */}
-      <div className="divide-y divide-[#4d84f5]/15 rounded-2xl border border-[#4d84f5]/25 bg-[#00122e]/70">
-        {pagePhrases.length > 0 && (
-          <div className="flex items-center justify-between px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-slate-400">
+      <div className="overflow-hidden rounded-2xl border border-[#4d84f5]/25 bg-[#00122e]/70">
+        {filteredPhrases.length > 0 && (
+          <div className="flex items-center justify-between border-b border-[#4d84f5]/15 px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-slate-400">
             <label className="inline-flex cursor-pointer items-center gap-2.5">
               <input
                 type="checkbox"
-                checked={allOnPageSelected}
-                onChange={toggleSelectPage}
+                checked={allFilteredSelected}
+                onChange={toggleSelectAll}
                 className="size-3.5 rounded accent-[#0050f0]"
               />
-              <span>Select page ({pagePhrases.length})</span>
+              <span>Select all ({filteredPhrases.length})</span>
             </label>
             <span>
-              Showing {(safePage - 1) * PAGE_SIZE + 1}–
-              {Math.min(safePage * PAGE_SIZE, filteredPhrases.length)} of {filteredPhrases.length}
+              Showing {filteredPhrases.length} of {allPhrases.length}
             </span>
           </div>
         )}
 
-        {phrasesQuery.isLoading ? (
-          <p className="p-6 text-center font-mono text-sm text-slate-400">Loading phrases...</p>
-        ) : phrasesQuery.isError ? (
-          <p className="p-6 text-center font-mono text-sm text-[#f9ae62]">
-            D1 offline — gameplay will automatically fall back to built-in phrases.
-          </p>
-        ) : pagePhrases.length === 0 ? (
-          <p className="p-6 text-center font-mono text-sm text-slate-400">
-            {allPhrases.length === 0
-              ? 'No custom phrases in D1 yet. Built-in phrases remain active.'
-              : 'No phrases match your current search/filter.'}
-          </p>
-        ) : (
-          pagePhrases.map((phrase) => {
-            const isEditing = editingId === phrase.id;
-            const isSelected = selectedIds.has(phrase.id);
+        <div className="max-h-[520px] divide-y divide-[#4d84f5]/15 overflow-y-auto">
+          {phrasesQuery.isLoading ? (
+            <p className="p-6 text-center font-mono text-sm text-slate-400">Loading phrases...</p>
+          ) : phrasesQuery.isError ? (
+            <p className="p-6 text-center font-mono text-sm text-[#f9ae62]">
+              D1 offline — gameplay will automatically fall back to built-in phrases.
+            </p>
+          ) : filteredPhrases.length === 0 ? (
+            <p className="p-6 text-center font-mono text-sm text-slate-400">
+              {allPhrases.length === 0
+                ? 'No custom phrases in D1 yet. Built-in phrases remain active.'
+                : 'No phrases match your current search/filter.'}
+            </p>
+          ) : (
+            filteredPhrases.map((phrase) => {
+              const isEditing = editingId === phrase.id;
+              const isSelected = selectedIds.has(phrase.id);
 
-            if (isEditing) {
+              if (isEditing) {
+                return (
+                  <div
+                    key={phrase.id}
+                    className="grid gap-2 px-4 py-3 sm:grid-cols-12 items-center"
+                  >
+                    <select
+                      aria-label="Edit language"
+                      value={editLang}
+                      onChange={(e) => setEditLang(e.target.value as Lang)}
+                      className="rounded-lg border border-[#4d84f5]/40 bg-[#001c46] px-2 py-1.5 font-mono text-xs text-white sm:col-span-2"
+                    >
+                      <option value="th">🇹🇭 TH</option>
+                      <option value="en">🇺🇸 EN</option>
+                    </select>
+
+                    <select
+                      aria-label="Edit tier"
+                      value={editTier}
+                      onChange={(e) => setEditTier(Number(e.target.value))}
+                      className="rounded-lg border border-[#4d84f5]/40 bg-[#001c46] px-2 py-1.5 font-mono text-xs text-white sm:col-span-2"
+                    >
+                      <option value={1}>EASY</option>
+                      <option value={2}>MEDIUM</option>
+                      <option value={3}>BOSS</option>
+                    </select>
+
+                    <input
+                      type="text"
+                      value={editText}
+                      onChange={(e) => setEditText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveEdit(phrase.id);
+                        } else if (e.key === 'Escape') {
+                          setEditingId(null);
+                        }
+                      }}
+                      autoFocus
+                      className="rounded-lg border border-[#4d84f5] bg-[#001c46] px-3 py-1.5 text-sm text-white focus:outline-none sm:col-span-6"
+                    />
+
+                    <div className="flex items-center justify-end gap-1 sm:col-span-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveEdit(phrase.id)}
+                        disabled={updatePhraseMutation.isPending}
+                        aria-label="Save phrase edit"
+                        className="rounded-lg bg-emerald-500/20 p-1.5 text-emerald-300 transition hover:bg-emerald-500/35"
+                      >
+                        <Check className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        aria-label="Cancel phrase edit"
+                        className="rounded-lg bg-slate-700/40 p-1.5 text-slate-300 transition hover:bg-slate-700/70"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
-                <div key={phrase.id} className="grid gap-2 px-4 py-3 sm:grid-cols-12 items-center">
-                  <select
-                    aria-label="Edit language"
-                    value={editLang}
-                    onChange={(e) => setEditLang(e.target.value as Lang)}
-                    className="rounded-lg border border-[#4d84f5]/40 bg-[#001c46] px-2 py-1.5 font-mono text-xs text-white sm:col-span-2"
-                  >
-                    <option value="th">🇹🇭 TH</option>
-                    <option value="en">🇺🇸 EN</option>
-                  </select>
+                <div
+                  key={phrase.id}
+                  className={`flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition ${
+                    isSelected ? 'bg-[#0050f0]/15' : 'hover:bg-[#002d63]/35'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleRowSelected(phrase.id)}
+                      aria-label={`Select phrase ${phrase.id}`}
+                      className="size-3.5 shrink-0 rounded accent-[#0050f0]"
+                    />
+                    <span className="shrink-0 rounded-full border border-[#4d84f5]/30 bg-[#002d63]/80 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-200">
+                      {phrase.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
+                    </span>
+                    <span className="shrink-0 rounded-full border border-[#f68b1f]/40 bg-[#f68b1f]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#f9ae62]">
+                      {numericTierToPhraseTier(phrase.tier)}
+                    </span>
+                    <span className="truncate text-slate-100">{phrase.text}</span>
+                    <span className="hidden shrink-0 font-mono text-[10px] text-slate-500 sm:inline">
+                      ({phrase.text.length})
+                    </span>
+                  </div>
 
-                  <select
-                    aria-label="Edit tier"
-                    value={editTier}
-                    onChange={(e) => setEditTier(Number(e.target.value))}
-                    className="rounded-lg border border-[#4d84f5]/40 bg-[#001c46] px-2 py-1.5 font-mono text-xs text-white sm:col-span-2"
-                  >
-                    <option value={1}>EASY</option>
-                    <option value={2}>MEDIUM</option>
-                    <option value={3}>BOSS</option>
-                  </select>
-
-                  <input
-                    type="text"
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSaveEdit(phrase.id);
-                      } else if (e.key === 'Escape') {
-                        setEditingId(null);
-                      }
-                    }}
-                    autoFocus
-                    className="rounded-lg border border-[#4d84f5] bg-[#001c46] px-3 py-1.5 text-sm text-white focus:outline-none sm:col-span-6"
-                  />
-
-                  <div className="flex items-center justify-end gap-1 sm:col-span-2">
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => handleSaveEdit(phrase.id)}
-                      disabled={updatePhraseMutation.isPending}
-                      aria-label="Save phrase edit"
-                      className="rounded-lg bg-emerald-500/20 p-1.5 text-emerald-300 transition hover:bg-emerald-500/35"
+                      onClick={() => startEditing(phrase)}
+                      className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#0050f0]/25 hover:text-blue-200"
+                      aria-label={`Edit phrase ${phrase.id}`}
                     >
-                      <Check className="size-4" />
+                      <Pencil className="size-4" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditingId(null)}
-                      aria-label="Cancel phrase edit"
-                      className="rounded-lg bg-slate-700/40 p-1.5 text-slate-300 transition hover:bg-slate-700/70"
+                      onClick={() => removePhraseMutation.mutate(phrase.id)}
+                      disabled={removePhraseMutation.isPending}
+                      className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300"
+                      aria-label={`Delete phrase ${phrase.id}`}
                     >
-                      <X className="size-4" />
+                      <Trash2 className="size-4" />
                     </button>
                   </div>
                 </div>
               );
-            }
-
-            return (
-              <div
-                key={phrase.id}
-                className={`flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition ${
-                  isSelected ? 'bg-[#0050f0]/15' : 'hover:bg-[#002d63]/35'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => toggleRowSelected(phrase.id)}
-                    aria-label={`Select phrase ${phrase.id}`}
-                    className="size-3.5 shrink-0 rounded accent-[#0050f0]"
-                  />
-                  <span className="shrink-0 rounded-full border border-[#4d84f5]/30 bg-[#002d63]/80 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-200">
-                    {phrase.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
-                  </span>
-                  <span className="shrink-0 rounded-full border border-[#f68b1f]/40 bg-[#f68b1f]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[#f9ae62]">
-                    {numericTierToPhraseTier(phrase.tier)}
-                  </span>
-                  <span className="truncate text-slate-100">{phrase.text}</span>
-                  <span className="hidden shrink-0 font-mono text-[10px] text-slate-500 sm:inline">
-                    ({phrase.text.length})
-                  </span>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => startEditing(phrase)}
-                    className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#0050f0]/25 hover:text-blue-200"
-                    aria-label={`Edit phrase ${phrase.id}`}
-                  >
-                    <Pencil className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removePhraseMutation.mutate(phrase.id)}
-                    disabled={removePhraseMutation.isPending}
-                    className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300"
-                    aria-label={`Delete phrase ${phrase.id}`}
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Pagination Controls */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between gap-3 pt-1 font-mono text-xs text-slate-300">
-          <button
-            type="button"
-            disabled={safePage <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="inline-flex items-center gap-1 rounded-full border border-[#4d84f5]/30 bg-[#00122e]/80 px-3.5 py-1.5 font-bold transition hover:border-[#4d84f5] disabled:opacity-40"
-          >
-            <ChevronLeft className="size-4" />
-            Prev
-          </button>
-
-          <span>
-            Page {safePage} of {totalPages}
-          </span>
-
-          <button
-            type="button"
-            disabled={safePage >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="inline-flex items-center gap-1 rounded-full border border-[#4d84f5]/30 bg-[#00122e]/80 px-3.5 py-1.5 font-bold transition hover:border-[#4d84f5] disabled:opacity-40"
-          >
-            Next
-            <ChevronRight className="size-4" />
-          </button>
+            })
+          )}
         </div>
-      )}
+      </div>
     </section>
   );
 }
