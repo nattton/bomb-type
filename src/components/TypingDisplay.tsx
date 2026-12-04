@@ -404,10 +404,10 @@ export function TypingDisplay({
         <div key={shakeCount} className={errorFlash ? 'animate-typing-shake' : undefined}>
           <p
             lang={lang}
-            className={`select-none leading-relaxed tracking-wide break-words ${
+            className={`select-none break-words ${
               lang === 'th'
-                ? 'text-2xl sm:text-3xl font-medium leading-[1.8]'
-                : 'font-mono text-2xl sm:text-3xl font-medium'
+                ? 'text-2xl sm:text-3xl font-medium leading-[2.3] tracking-normal'
+                : 'font-mono text-2xl sm:text-3xl font-medium leading-relaxed tracking-wide'
             }`}
           >
             {clusters.map((cluster) => {
@@ -415,17 +415,39 @@ export function TypingDisplay({
               const isPartial = cluster.start < cursor && cursor < cluster.end;
               const isCurrent = cluster.start === cursor;
 
+              if (isPartial) {
+                const typedPart = cluster.segment.slice(0, cursor - cluster.start);
+                return (
+                  <span
+                    key={cluster.start}
+                    className={`relative inline-block rounded-md px-0.5 transition-colors ${
+                      errorFlash
+                        ? 'bg-rose-500/35 ring-1 ring-rose-400'
+                        : 'bg-[#0050f0]/30 ring-1 ring-[#f68b1f]/80'
+                    }`}
+                  >
+                    {/* Full cluster intact so upper/lower vowels & tone marks stay perfectly aligned */}
+                    <span className={errorFlash ? 'text-rose-200' : 'text-[#f9ae62]'}>
+                      {cluster.segment}
+                    </span>
+                    {/* Typed prefix overlaid in bright green right on top */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 px-0.5 text-emerald-300"
+                    >
+                      {typedPart}
+                    </span>
+                  </span>
+                );
+              }
+
               let className = 'text-slate-400/80';
               if (isTyped) {
                 className = 'text-emerald-300';
-              } else if (isPartial) {
-                className = errorFlash
-                  ? 'rounded-xs bg-rose-500/35 text-rose-200 border-b-2 border-rose-400'
-                  : 'rounded-xs bg-[#f68b1f]/25 text-emerald-200 border-b-2 border-[#f68b1f]';
               } else if (isCurrent) {
                 className = errorFlash
-                  ? 'rounded-xs bg-rose-500/35 text-rose-200 border-b-2 border-rose-400'
-                  : 'rounded-xs bg-[#0050f0]/40 text-white border-b-2 border-[#f68b1f]';
+                  ? 'inline-block rounded-md bg-rose-500/35 px-0.5 text-rose-200 ring-1 ring-rose-400'
+                  : 'inline-block rounded-md bg-[#0050f0]/40 px-0.5 text-white ring-1 ring-[#f68b1f]/80';
               }
 
               const displayChar = cluster.segment === ' ' && isCurrent ? '\u00A0' : cluster.segment;
