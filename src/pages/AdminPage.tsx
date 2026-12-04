@@ -5,37 +5,31 @@ import {
   Download,
   Lock,
   LogOut,
-  Plus,
   Save,
   ShieldAlert,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { DEFAULT_PHRASES, numericTierToPhraseTier } from '../data/defaultPhrases';
+import { AdminPhraseManager } from '../components/AdminPhraseManager';
+import { DEFAULT_PHRASES } from '../data/defaultPhrases';
 import {
   adminLogin,
   adminLogout,
   ApiError,
   clearLeaderboard,
-  createPhrase,
   deleteLeaderboardEntry,
-  deletePhrase,
   fetchAdminSession,
   fetchGameSettings,
   fetchLeaderboard,
-  fetchPhrases,
   submitScore,
   updateGameSettings,
 } from '../lib/api';
 import { getOfflineScores, setOfflineScores } from '../lib/offlineCache';
 import {
-  createPhraseSchema,
   DEFAULT_LIVE_GAME_SETTINGS,
   liveGameSettingsSchema,
-  type Lang,
   type LeaderboardEntry,
-  type LeaderboardLangFilter,
   type LiveGameSettings,
 } from '../shared/schemas';
 
@@ -131,11 +125,6 @@ export function AdminPage() {
   const queryClient = useQueryClient();
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [phraseFilter, setPhraseFilter] = useState<LeaderboardLangFilter>('all');
-  const [lang, setLang] = useState<Lang>('th');
-  const [tier, setTier] = useState<number>(1);
-  const [text, setText] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
   const [offlineCount, setOfflineCount] = useState(() => getOfflineScores().length);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<LiveGameSettings>(DEFAULT_LIVE_GAME_SETTINGS);
@@ -175,12 +164,6 @@ export function AdminPage() {
     }
   };
 
-  const phrasesQuery = useQuery({
-    queryKey: ['phrases', phraseFilter],
-    queryFn: () => fetchPhrases(phraseFilter === 'all' ? undefined : { lang: phraseFilter }),
-    enabled: isAuthenticated,
-  });
-
   const leaderboardQuery = useQuery({
     queryKey: ['leaderboard', 'all'],
     queryFn: () => fetchLeaderboard('all'),
@@ -212,27 +195,6 @@ export function AdminPage() {
       setSettingsStatus(null);
       setSettingsError(err.message);
     },
-  });
-
-  const addPhraseMutation = useMutation({
-    mutationFn: createPhrase,
-    onSuccess: () => {
-      setText('');
-      setFormError(null);
-      queryClient.invalidateQueries({ queryKey: ['phrases'] });
-    },
-    onError: (err: Error) => {
-      handleAuthError(err);
-      setFormError(err.message);
-    },
-  });
-
-  const removePhraseMutation = useMutation({
-    mutationFn: deletePhrase,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['phrases'] });
-    },
-    onError: handleAuthError,
   });
 
   const removeEntryMutation = useMutation({
@@ -321,16 +283,6 @@ export function AdminPage() {
     setSettingsStatus(null);
   }
 
-  function handleAddPhrase(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const parsed = createPhraseSchema.safeParse({ lang, tier, text });
-    if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Invalid phrase');
-      return;
-    }
-    addPhraseMutation.mutate(parsed.data);
-  }
-
   function handleClearLeaderboard() {
     if (window.confirm('Delete ALL leaderboard entries? This cannot be undone.')) {
       clearLeaderboardMutation.mutate();
@@ -338,7 +290,6 @@ export function AdminPage() {
   }
 
   const entries = leaderboardQuery.data?.entries ?? [];
-  const phrases = phrasesQuery.data?.phrases ?? [];
 
   if (sessionQuery.isLoading) {
     return (
@@ -665,116 +616,7 @@ export function AdminPage() {
       </section>
 
       {/* Phrase Manager */}
-      <section className="spark-card rounded-3xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-zinc-100">Custom Phrase Manager (D1)</h2>
-            <p className="text-xs text-zinc-400">
-              Custom phrases are merged with the built-in phrase bank during gameplay.
-            </p>
-          </div>
-
-          <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
-            {(['all', 'th', 'en'] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => setPhraseFilter(option)}
-                className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold transition ${
-                  phraseFilter === option
-                    ? 'bg-amber-400 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                {option === 'all' ? 'All' : option === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <form onSubmit={handleAddPhrase} className="grid gap-3 sm:grid-cols-12">
-          <select
-            aria-label="Phrase language"
-            value={lang}
-            onChange={(e) => setLang(e.target.value as Lang)}
-            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 sm:col-span-2"
-          >
-            <option value="th">🇹🇭 TH</option>
-            <option value="en">🇺🇸 EN</option>
-          </select>
-
-          <select
-            aria-label="Phrase tier"
-            value={tier}
-            onChange={(e) => setTier(Number(e.target.value))}
-            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 sm:col-span-3"
-          >
-            <option value={1}>Tier 1 — EASY</option>
-            <option value={2}>Tier 2 — MEDIUM</option>
-            <option value={3}>Tier 3 — BOSS</option>
-          </select>
-
-          <input
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Add a custom Thai or English phrase..."
-            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none sm:col-span-5"
-          />
-
-          <button
-            type="submit"
-            disabled={addPhraseMutation.isPending}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-2 text-sm font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50 sm:col-span-2"
-          >
-            <Plus className="size-4" />
-            Add
-          </button>
-        </form>
-
-        {formError && <p className="text-sm text-red-400">{formError}</p>}
-
-        <div className="divide-y divide-zinc-800/70 rounded-xl border border-zinc-800 bg-zinc-950/60">
-          {phrasesQuery.isLoading ? (
-            <p className="p-4 text-center font-mono text-sm text-zinc-500">Loading phrases...</p>
-          ) : phrasesQuery.isError ? (
-            <p className="p-4 text-center font-mono text-sm text-amber-400">
-              D1 offline — gameplay will automatically fall back to built-in phrases.
-            </p>
-          ) : phrases.length === 0 ? (
-            <p className="p-4 text-center font-mono text-sm text-zinc-500">
-              No custom phrases in D1 yet. Built-in phrases remain active.
-            </p>
-          ) : (
-            phrases.map((phrase) => (
-              <div
-                key={phrase.id}
-                className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-xs font-semibold text-zinc-200">
-                    {phrase.lang === 'th' ? '🇹🇭 TH' : '🇺🇸 EN'}
-                  </span>
-                  <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-xs font-semibold text-amber-300">
-                    {numericTierToPhraseTier(phrase.tier)}
-                  </span>
-                  <span className="truncate text-zinc-200">{phrase.text}</span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => removePhraseMutation.mutate(phrase.id)}
-                  disabled={removePhraseMutation.isPending}
-                  className="rounded p-1.5 text-zinc-500 transition hover:bg-red-500/10 hover:text-red-400"
-                  aria-label={`Delete phrase ${phrase.id}`}
-                >
-                  <Trash2 className="size-4" />
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
+      <AdminPhraseManager enabled={isAuthenticated} onAuthError={handleAuthError} />
 
       {/* Leaderboard Manager */}
       <section className="spark-card rounded-3xl p-5 sm:p-6 space-y-4">

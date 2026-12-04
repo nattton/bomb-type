@@ -70,6 +70,30 @@ export const createPhraseSchema = z.object({
 });
 export type CreatePhraseInput = z.infer<typeof createPhraseSchema>;
 
+export const updatePhraseSchema = createPhraseSchema;
+export type UpdatePhraseInput = z.infer<typeof updatePhraseSchema>;
+
+export const createBulkPhrasesSchema = z.object({
+  lang: langSchema,
+  tier: phraseTierSchema,
+  texts: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, 'Phrase text is required')
+        .max(280, 'Phrase must be at most 280 characters'),
+    )
+    .min(1, 'At least one phrase is required')
+    .max(100, 'At most 100 phrases per import'),
+});
+export type CreateBulkPhrasesInput = z.infer<typeof createBulkPhrasesSchema>;
+
+export const deleteBulkPhrasesSchema = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(200),
+});
+export type DeleteBulkPhrasesInput = z.infer<typeof deleteBulkPhrasesSchema>;
+
 export const phraseSchema = createPhraseSchema.extend({
   id: z.number().int().positive(),
 });

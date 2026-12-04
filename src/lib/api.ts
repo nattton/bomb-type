@@ -1,5 +1,7 @@
 import type {
+  CreateBulkPhrasesInput,
   CreatePhraseInput,
+  DeleteBulkPhrasesInput,
   LeaderboardEntry,
   LeaderboardLangFilter,
   LeaderboardResponse,
@@ -7,6 +9,7 @@ import type {
   Phrase,
   ScoreSubmission,
   StartGameSessionInput,
+  UpdatePhraseInput,
 } from '../shared/schemas';
 
 export class ApiError extends Error {
@@ -125,6 +128,27 @@ export function fetchPhrases(filters?: { lang?: LeaderboardLangFilter; tier?: nu
 
 export function createPhrase(payload: CreatePhraseInput) {
   return requestJson<{ phrase: Phrase }>('/api/phrases', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updatePhrase(id: number, payload: UpdatePhraseInput) {
+  return requestJson<{ phrase: Phrase }>(`/api/phrases/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createBulkPhrases(payload: CreateBulkPhrasesInput) {
+  return requestJson<{ inserted: number; skipped: number }>('/api/phrases/bulk', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteBulkPhrases(payload: DeleteBulkPhrasesInput) {
+  return requestJson<{ deleted: number }>('/api/phrases/bulk-delete', {
     method: 'POST',
     body: JSON.stringify(payload),
   });

@@ -1,13 +1,16 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
+  createBulkPhrasesSchema,
   createPhraseSchema,
   DEFAULT_LIVE_GAME_SETTINGS,
+  deleteBulkPhrasesSchema,
   leaderboardLangFilterSchema,
   liveGameSettingsSchema,
   phrasesQuerySchema,
   scoreSubmissionSchema,
   startGameSessionSchema,
+  updatePhraseSchema,
   type LeaderboardEntry,
   type LiveGameSettings,
   type Phrase,
@@ -659,6 +662,16 @@ api.post('/phrases', requireAdmin, async (c) => {
 
   const { lang, tier, text } = parsed.data;
 
+  const duplicate = await c.env.DB.prepare(
+    'SELECT id FROM phrases WHERE lang = ? AND LOWER(TRIM(text)) = LOWER(TRIM(?)) LIMIT 1',
+  )
+    .bind(lang, text)
+    .first<{ id: number }>();
+
+  if (duplicate) {
+    return c.json({ error: 'This phrase already exists for the selected language.' }, 409);
+  }
+
   const inserted = await c.env.DB.prepare(
     `INSERT INTO phrases (lang, tier, text)
      VALUES (?, ?, ?)
@@ -672,6 +685,142 @@ api.post('/phrases', requireAdmin, async (c) => {
   }
 
   return c.json({ phrase: inserted }, 201);
+});
+
+api.post('/phrases/bulk', requireAdmin, async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const parsed = createBulkPhrasesSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Validation failed',
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
+
+  const { lang, tier, texts } = parsed.data;
+
+  const existingRows = await c.env.DB.prepare('SELECT text FROM phrases WHERE lang = ?')
+    .bind(lang)
+    .all<{ text: string }>();
+
+  const existingSet = new Set(
+    (existingRows.results ?? []).map((row) => row.text.trim().toLowerCase()),
+  );
+
+  const uniqueNewTexts: string[] = [];
+  let skipped = 0;
+
+  for (const rawText of texts) {
+    const normalized = rawText.trim().toLowerCase();
+    if (existingSet.has(normalized)) {
+      skipped += 1;
+    } else {
+      existingSet.add(normalized);
+      uniqueNewTexts.push(rawText.trim());
+    }
+  }
+
+  if (uniqueNewTexts.length > 0) {
+    const statements = uniqueNewTexts.map((item) =>
+      c.env.DB.prepare('INSERT INTO phrases (lang, tier, text) VALUES (?, ?, ?)').bind(
+        lang,
+        tier,
+        item,
+      ),
+    );
+    await c.env.DB.batch(statements);
+  }
+
+  return c.json({ inserted: uniqueNewTexts.length, skipped }, 201);
+});
+
+api.post('/phrases/bulk-delete', requireAdmin, async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const parsed = deleteBulkPhrasesSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Validation failed',
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
+
+  const statements = parsed.data.ids.map((id) =>
+    c.env.DB.prepare('DELETE FROM phrases WHERE id = ?').bind(id),
+  );
+  const results = await c.env.DB.batch(statements);
+  const deleted = results.reduce((sum, res) => sum + (res.meta.changes ?? 0), 0);
+
+  return c.json({ deleted });
+});
+
+api.put('/phrases/:id', requireAdmin, async (c) => {
+  const id = parsePositiveInt(c.req.param('id'));
+  if (id === null) {
+    return c.json({ error: 'Invalid phrase id' }, 400);
+  }
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const parsed = updatePhraseSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Validation failed',
+        issues: parsed.error.issues,
+      },
+      400,
+    );
+  }
+
+  const { lang, tier, text } = parsed.data;
+
+  const duplicate = await c.env.DB.prepare(
+    'SELECT id FROM phrases WHERE lang = ? AND LOWER(TRIM(text)) = LOWER(TRIM(?)) AND id != ? LIMIT 1',
+  )
+    .bind(lang, text, id)
+    .first<{ id: number }>();
+
+  if (duplicate) {
+    return c.json({ error: 'Another phrase with the same text already exists.' }, 409);
+  }
+
+  const updated = await c.env.DB.prepare(
+    `UPDATE phrases
+     SET lang = ?, tier = ?, text = ?
+     WHERE id = ?
+     RETURNING id, lang, tier, text`,
+  )
+    .bind(lang, tier, text, id)
+    .first<Phrase>();
+
+  if (!updated) {
+    return c.json({ error: 'Phrase not found' }, 404);
+  }
+
+  return c.json({ phrase: updated });
 });
 
 api.delete('/phrases/:id', requireAdmin, async (c) => {
