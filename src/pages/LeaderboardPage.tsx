@@ -259,31 +259,38 @@ export function LeaderboardPage() {
     <div className="space-y-6">
       {/* Header Bar optimized for Tablet / TV */}
       <div className="spark-card flex flex-wrap items-center justify-between gap-4 rounded-3xl px-6 py-5">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="relative flex size-2.5">
-              <span
-                className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                  usingOfflineCache ? 'bg-[#f68b1f]' : 'animate-ping bg-emerald-400'
-                }`}
-              />
-              <span
-                className={`relative inline-flex size-2.5 rounded-full ${
-                  usingOfflineCache ? 'bg-[#f68b1f]' : 'bg-emerald-400'
-                }`}
-              />
-            </span>
-            <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#f9ae62]">
-              {status === 'connected'
-                ? 'SPARKTOPIA EDM PARTY 2026 · LIVE WEBSOCKET'
-                : usingOfflineCache
-                  ? 'OFFLINE CACHE · RECONNECTING'
-                  : 'CONNECTING LIVE STREAM...'}
-            </p>
+        <div className="flex items-center gap-4">
+          <img
+            src="/logo.jpg"
+            alt="BOMB TYPE: Office Edition"
+            className="size-14 sm:size-16 rounded-2xl object-cover ring-2 ring-[#f68b1f]/50 shadow-[0_0_24px_rgba(246,139,31,0.3)] shrink-0"
+          />
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="relative flex size-2.5">
+                <span
+                  className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                    usingOfflineCache ? 'bg-[#f68b1f]' : 'animate-ping bg-emerald-400'
+                  }`}
+                />
+                <span
+                  className={`relative inline-flex size-2.5 rounded-full ${
+                    usingOfflineCache ? 'bg-[#f68b1f]' : 'bg-emerald-400'
+                  }`}
+                />
+              </span>
+              <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#f9ae62]">
+                {status === 'connected'
+                  ? 'SPARKTOPIA EDM PARTY 2026 · LIVE WEBSOCKET'
+                  : usingOfflineCache
+                    ? 'OFFLINE CACHE · RECONNECTING'
+                    : 'CONNECTING LIVE STREAM...'}
+              </p>
+            </div>
+            <h1 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight text-white">
+              BOMB TYPE Leaderboard
+            </h1>
           </div>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight text-white">
-            BOMB TYPE Leaderboard
-          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

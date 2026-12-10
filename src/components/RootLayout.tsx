@@ -14,9 +14,11 @@ export function RootLayout() {
       <header className="sticky top-0 z-20 border-b border-[#4d84f5]/20 bg-[#001433]/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
           <Link to="/" className="flex items-center gap-3 group">
-            <div className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-[#0050f0] via-[#4d84f5] to-[#f68b1f] text-white shadow-[0_0_20px_rgba(0,80,240,0.55)]">
-              <Bomb className="size-4" />
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="BOMB TYPE: Office Edition"
+              className="size-10 rounded-xl object-cover ring-1 ring-[#f68b1f]/50 shadow-[0_0_18px_rgba(246,139,31,0.35)] transition group-hover:scale-105"
+            />
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-sm font-black tracking-wider text-white">

@@ -1,4 +1,4 @@
-import { Bomb, Play, Sparkles } from 'lucide-react';
+import { Play, Sparkles } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { playerInfoSchema, type Lang } from '../shared/schemas';
 
@@ -33,13 +33,14 @@ export function QuickLoginCard({ onLogin }: QuickLoginCardProps) {
             Sparktopia EDM Party 2026
           </div>
 
-          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0050f0] via-[#4d84f5] to-[#f68b1f] text-white shadow-[0_0_28px_rgba(0,80,240,0.55)]">
-            <Bomb className="size-7" />
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="BOMB TYPE: Office Edition"
+            className="mx-auto size-36 sm:size-40 rounded-2xl object-cover ring-2 ring-[#f68b1f]/50 shadow-[0_14px_36px_rgba(0,0,0,0.6)]"
+          />
 
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-white">BOMB TYPE</h1>
-            <p className="mt-0.5 text-xs font-medium tracking-wide text-[#4d84f5]">
+            <p className="text-xs font-semibold tracking-wide text-[#4d84f5]">
               ttb spark · Quick Player Sign In
             </p>
           </div>
